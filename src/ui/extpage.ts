@@ -38,13 +38,15 @@ img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid ${v("--
 blockquote{margin:0;padding-left:12px;border-left:2px solid ${v("--mo-accent")};color:${v("--mo-muted")}}hr{border:0;border-top:1px dashed ${v("--mo-line")}}`;
 }
 
+// untranslated "%key%" titles (remote manifests come without package.nls.json): show the id instead
+const nls = (v: any, fb: string) => (typeof v === "string" && !/^%.*%$/.test(v) ? v : fb);
 function contributes(m: any) {
   const c = m?.contributes ?? {};
   const rows: [string, string[]][] = [
-    ["themes", (c.themes ?? []).map((t: any) => t.label ?? t.id)],
+    ["themes", (c.themes ?? []).map((t: any) => nls(t.label, t.id ?? t.path))],
     ["icon themes", (c.iconThemes ?? []).map((t: any) => t.label ?? t.id)],
     ["languages", (c.languages ?? []).map((l: any) => l.aliases?.[0] ?? l.id)],
-    ["commands", (c.commands ?? []).map((x: any) => (x.category ? `${x.category}: ` : "") + x.title)],
+    ["commands", (c.commands ?? []).map((x: any) => { const t = nls(x.title, x.command); const cat = nls(x.category, ""); return (cat ? `${cat}: ` : "") + t; })],
     ["settings", (Array.isArray(c.configuration) ? c.configuration : c.configuration ? [c.configuration] : []).flatMap((x: any) => Object.keys(x.properties ?? {}))],
     ["keybindings", (c.keybindings ?? []).map((k: any) => `${k.key} → ${k.command}`)],
     ["snippets", (c.snippets ?? []).map((s: any) => s.language)],
@@ -83,7 +85,7 @@ export async function renderExtPage(el: HTMLElement, id: string, remoteHint?: an
             ? (local?.builtin ? `<span class="mo-chip mo-chip--dim">built-in</span>` : `<button class="mo-btn mo-btn--sm mo-btn--ghost mo-btn--danger" data-x="remove">uninstall</button>`)
             : `<button class="mo-btn mo-btn--sm mo-btn--primary" data-x="install">install</button>`}
           ${themes.length ? `<button class="mo-btn mo-btn--sm" data-x="theme">use theme</button>` : ""}
-          ${conf.some(([k]) => k === "settings") ? `<button class="mo-btn mo-btn--sm" data-x="settings">settings</button>` : ""}
+          ${installed && conf.some(([k]) => k === "settings") ? `<button class="mo-btn mo-btn--sm" data-x="settings">settings</button>` : ""}
           ${repo ? `<button class="mo-btn mo-btn--sm mo-btn--ghost" data-x="repo" title="${esc(repo)}">repository</button>` : ""}
           ${st ? (st.error ? `<span class="mo-chip mo-chip--accent" title="${esc(st.error)}">failed</span>` : st.active ? `<span class="mo-chip mo-chip--ok">active</span>` : `<span class="mo-chip mo-chip--dim">idle</span>`) : ""}
         </div>

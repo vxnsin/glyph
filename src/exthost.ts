@@ -1,7 +1,7 @@
 // editor side of the extension host protocol. the host asks the ui for things (show a
 // message, apply edits, pick from a list); the ui asks the host to run commands and providers.
 import { invoke, listen, inTauri } from "./ipc";
-import { bus, command, commands, context, settings, state } from "./core";
+import { bus, command, commands, context, run, settings, state } from "./core";
 import { contrib, loadContributions } from "./contrib";
 import { toast, ask, prompt } from "./ui/overlays";
 import { palette } from "./ui/palette";
@@ -79,6 +79,8 @@ const uiHandlers: Record<string, (p: any) => any> = {
   "env/clipboardRead": () => navigator.clipboard.readText().catch(() => ""),
   async "env/clipboardWrite"(p: { text: string }) { await navigator.clipboard.writeText(p.text); return true; },
   async "env/openExternal"(p: { url: string }) {
+    // web and mail links open in the default browser; anything else (vscode://, file://) only gets copied
+    if (/^(https?|mailto):/i.test(p.url)) { await run("glyph.openExternal", p.url); return true; }
     await navigator.clipboard.writeText(p.url).catch(() => {});
     toast(`link copied: ${p.url}`, "info", 4000);
     return true;
