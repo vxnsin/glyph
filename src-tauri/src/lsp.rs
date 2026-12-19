@@ -1,0 +1,318 @@
+//! a small language server client: json-rpc over stdio with content-length framing.
+//! one server process per language id. diagnostics go to the web view as events,
+//! completion / hover / definition are plain requests the web view makes.
+
+use crate::docs::{Docs, LspChange};
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+
+type Reply = Result<Value, Value>;
+
+pub struct Server {
+    pub language: String,
+    stdin: Mutex<ChildStdin>,
+    child: Mutex<Child>,
+    next: AtomicI64,
+    pending: Mutex<HashMap<i64, Sender<Reply>>>,
+    pub capabilities: Mutex<Value>,
+}
+
+#[derive(Default)]
+pub struct Lsp {
+    pub servers: Mutex<HashMap<String, Arc<Server>>>,
+}
+
+pub fn path_to_uri(path: &str) -> String {
+    let p = path.replace('\\', "/");
+    let mut out = String::from("file://");
+    if !p.starts_with('/') {
+        out.push('/');
+    }
+    for b in p.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+pub fn uri_to_path(uri: &str) -> String {
+    let s = uri.strip_prefix("file://").unwrap_or(uri);
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    let mut p = String::from_utf8_lossy(&out).to_string();
+    // "/c:/x" -> "c:/x" on windows, and normalise the drive letter to upper case
+    let b = p.as_bytes();
+    if b.len() > 2 && b[0] == b'/' && b[2] == b':' {
+        p = p[1..].to_string();
+    }
+    if p.len() > 1 && p.as_bytes()[1] == b':' {
+        p = p[..1].to_uppercase() + &p[1..];
+    }
+    p
+}
+
+fn write_msg(stdin: &mut ChildStdin, msg: &Value) -> std::io::Result<()> {
+    let body = serde_json::to_vec(msg)?;
+    write!(stdin, "Content-Length: {}\r\n\r\n", body.len())?;
+    stdin.write_all(&body)?;
+    stdin.flush()
+}
+
+impl Server {
+    pub fn notify(&self, method: &str, params: Value) {
+        let _ = write_msg(&mut self.stdin.lock(), &json!({"jsonrpc":"2.0","method":method,"params":params}));
+    }
+
+    pub fn request(&self, method: &str, params: Value, timeout: Duration) -> Reply {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = channel();
+        self.pending.lock().insert(id, tx);
+        if let Err(e) = write_msg(&mut self.stdin.lock(), &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})) {
+            self.pending.lock().remove(&id);
+            return Err(json!(e.to_string()));
+        }
+        match rx.recv_timeout(timeout) {
+            Ok(r) => r,
+            Err(_) => {
+                self.pending.lock().remove(&id);
+                self.notify("$/cancelRequest", json!({"id": id}));
+                Err(json!(format!("{method} timed out")))
+            }
+        }
+    }
+
+    fn respond(&self, id: Value, result: Value) {
+        let _ = write_msg(&mut self.stdin.lock(), &json!({"jsonrpc":"2.0","id":id,"result":result}));
+    }
+
+    /// 1 = full text, 2 = incremental (lsp TextDocumentSyncKind)
+    fn sync_kind(&self) -> i64 {
+        let caps = self.capabilities.lock();
+        let s = &caps["textDocumentSync"];
+        s.as_i64().or_else(|| s["change"].as_i64()).unwrap_or(1)
+    }
+
+    pub fn did_open(&self, path: &str, language: &str, version: i32, text: &str) {
+        self.notify(
+            "textDocument/didOpen",
+            json!({"textDocument":{"uri":path_to_uri(path),"languageId":language,"version":version,"text":text}}),
+        );
+    }
+
+    pub fn did_change(&self, path: &str, version: i32, changes: &[LspChange], full: impl FnOnce() -> String) {
+        let content: Vec<Value> = if self.sync_kind() == 2 {
+            changes
+                .iter()
+                .map(|c| json!({"range":{"start":{"line":c.start.0,"character":c.start.1},"end":{"line":c.end.0,"character":c.end.1}},"text":c.text}))
+                .collect()
+        } else {
+            vec![json!({"text": full()})]
+        };
+        self.notify("textDocument/didChange", json!({"textDocument":{"uri":path_to_uri(path),"version":version},"contentChanges":content}));
+    }
+
+    pub fn shutdown(&self) {
+        let _ = self.request("shutdown", Value::Null, Duration::from_secs(2));
+        self.notify("exit", Value::Null);
+        let _ = self.child.lock().kill();
+    }
+}
+
+fn read_loop(app: AppHandle, server: Arc<Server>, stdout: impl Read) {
+    let mut r = BufReader::new(stdout);
+    loop {
+        let mut len = 0usize;
+        loop {
+            let mut line = String::new();
+            match r.read_line(&mut line) {
+                Ok(0) | Err(_) => {
+                    let _ = app.emit("lsp://exit", &server.language);
+                    return;
+                }
+                Ok(_) => {}
+            }
+            let line = line.trim();
+            if line.is_empty() {
+                break;
+            }
+            if let Some(v) = line.strip_prefix("Content-Length:") {
+                len = v.trim().parse().unwrap_or(0);
+            }
+        }
+        let mut body = vec![0u8; len];
+        if r.read_exact(&mut body).is_err() {
+            return;
+        }
+        let Ok(msg) = serde_json::from_slice::<Value>(&body) else { continue };
+        let method = msg["method"].as_str();
+        match (msg.get("id"), method) {
+            // response to one of our requests
+            (Some(id), None) => {
+                if let Some(id) = id.as_i64() {
+                    if let Some(tx) = server.pending.lock().remove(&id) {
+                        let reply = match msg.get("error") {
+                            Some(e) => Err(e.clone()),
+                            None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
+                        };
+                        let _ = tx.send(reply);
+                    }
+                }
+            }
+            // request from the server: answer the common ones with harmless defaults
+            (Some(id), Some(m)) => {
+                let result = match m {
+                    "workspace/configuration" => {
+                        let n = msg["params"]["items"].as_array().map(|a| a.len()).unwrap_or(0);
+                        Value::Array(vec![Value::Null; n])
+                    }
+                    "workspace/workspaceFolders" => Value::Null,
+                    _ => Value::Null,
+                };
+                server.respond(id.clone(), result);
+                let _ = app.emit("lsp://request", json!({"language": server.language, "method": m}));
+            }
+            (None, Some("textDocument/publishDiagnostics")) => {
+                let mut p = msg["params"].clone();
+                if let Some(uri) = p["uri"].as_str() {
+                    p["path"] = json!(uri_to_path(uri));
+                }
+                p["language"] = json!(server.language);
+                let _ = app.emit("lsp://diagnostics", p);
+            }
+            (None, Some(m)) => {
+                let _ = app.emit("lsp://notification", json!({"language": server.language, "method": m, "params": msg["params"]}));
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Lsp {
+    pub fn get(&self, language: &str) -> Option<Arc<Server>> {
+        self.servers.lock().get(language).cloned()
+    }
+
+    /// spawns the server, runs initialize and sends didOpen for documents that are already open.
+    pub fn start(
+        &self,
+        app: AppHandle,
+        docs: &Docs,
+        language: &str,
+        command: &str,
+        args: &[String],
+        root: Option<&str>,
+    ) -> Result<Value, String> {
+        if let Some(s) = self.get(language) {
+            return Ok(s.capabilities.lock().clone());
+        }
+        let exe = which::which(command).map_err(|_| format!("language server not found on PATH: {command}"))?;
+        let mut cmd = Command::new(exe);
+        cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if let Some(r) = root {
+            cmd.current_dir(r);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let mut child = cmd.spawn().map_err(|e| format!("{command}: {e}"))?;
+        let stdin = child.stdin.take().ok_or("no stdin")?;
+        let stdout = child.stdout.take().ok_or("no stdout")?;
+        let stderr = child.stderr.take();
+        let server = Arc::new(Server {
+            language: language.to_string(),
+            stdin: Mutex::new(stdin),
+            child: Mutex::new(child),
+            next: AtomicI64::new(1),
+            pending: Mutex::new(HashMap::new()),
+            capabilities: Mutex::new(Value::Null),
+        });
+        {
+            let (app, server) = (app.clone(), server.clone());
+            std::thread::spawn(move || read_loop(app, server, stdout));
+        }
+        if let Some(err) = stderr {
+            let (app, lang) = (app.clone(), language.to_string());
+            std::thread::spawn(move || {
+                for line in BufReader::new(err).lines().map_while(Result::ok) {
+                    let _ = app.emit("lsp://log", json!({"language": lang, "line": line}));
+                }
+            });
+        }
+        let root_uri = root.map(path_to_uri);
+        let params = json!({
+            "processId": std::process::id(),
+            "clientInfo": {"name": "glyph", "version": env!("CARGO_PKG_VERSION")},
+            "rootUri": root_uri,
+            "workspaceFolders": root.map(|r| json!([{"uri": path_to_uri(r), "name": r.rsplit('/').next().unwrap_or(r)}])),
+            "capabilities": {
+                "general": {"positionEncodings": ["utf-16"]},
+                "textDocument": {
+                    "synchronization": {"didSave": true, "dynamicRegistration": false},
+                    "completion": {"completionItem": {"snippetSupport": true, "documentationFormat": ["markdown", "plaintext"]}},
+                    "hover": {"contentFormat": ["markdown", "plaintext"]},
+                    "definition": {},
+                    "publishDiagnostics": {"relatedInformation": false}
+                },
+                "workspace": {"configuration": true, "workspaceFolders": true},
+                "window": {"workDoneProgress": false}
+            }
+        });
+        let init = server.request("initialize", params, Duration::from_secs(30)).map_err(|e| {
+            let _ = server.child.lock().kill();
+            format!("initialize failed: {e}")
+        })?;
+        *server.capabilities.lock() = init["capabilities"].clone();
+        server.notify("initialized", json!({}));
+        for (path, d) in docs.map.lock().iter() {
+            if d.language == language {
+                server.did_open(path, language, d.version, &d.rope.to_string());
+            }
+        }
+        self.servers.lock().insert(language.to_string(), server.clone());
+        Ok(init["capabilities"].clone())
+    }
+
+    pub fn stop_all(&self) {
+        let all: Vec<_> = self.servers.lock().drain().map(|(_, s)| s).collect();
+        for s in all {
+            s.shutdown();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn uri_roundtrip() {
+        let p = "C:/Users/me/my project/a.rs";
+        let u = path_to_uri(p);
+        assert_eq!(u, "file:///C:/Users/me/my%20project/a.rs");
+        assert_eq!(uri_to_path(&u), p);
+        assert_eq!(uri_to_path("file:///c%3A/x/y.rs"), "C:/x/y.rs");
+    }
+}

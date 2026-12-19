@@ -1,0 +1,7 @@
+node_modules/
+dist/
+exthost/dist/
+src-tauri/target/
+src-tauri/gen/
+*.vsix
+.DS_Store

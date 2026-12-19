@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "glyph",
+  "version": "0.1.0",
+  "identifier": "dev.vensin.glyph",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "glyph",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 720,
+        "minHeight": 420,
+        "decorations": false,
+        "backgroundColor": "#000000"
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": { "../exthost/dist/": "exthost/", "../extensions/": "extensions/" }
+  }
+}

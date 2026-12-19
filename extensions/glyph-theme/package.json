@@ -1,0 +1,17 @@
+{
+  "name": "glyph-theme",
+  "displayName": "glyph themes",
+  "description": "The default glyph look as a regular VS Code colour theme: black, red, grey.",
+  "publisher": "vensin",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Themes"],
+  "contributes": {
+    "themes": [
+      { "label": "glyph crimson", "uiTheme": "vs-dark", "path": "./themes/crimson.json" },
+      { "label": "glyph phosphor", "uiTheme": "vs-dark", "path": "./themes/phosphor.json" },
+      { "label": "glyph paper", "uiTheme": "vs", "path": "./themes/paper.json" }
+    ]
+  }
+}
