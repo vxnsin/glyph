@@ -41,7 +41,6 @@ function extItem(p: any) {
 function render() {
   const d = state.docs.get(state.active);
   const c = cursorInfo();
-  if (c) bus.emit("cursor", c.line);
   const { err, warn } = counts();
   const items = [...statusItems.values()].filter(i => i.visible).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
   const left = items.filter(i => i.alignment !== 2), right = items.filter(i => i.alignment === 2);
@@ -58,7 +57,7 @@ function render() {
       ${right.map(extItem).join("")}
       ${c ? `<button class="sb__it" data-cmd="ui:editor.action.gotoLine">ln ${c.line}, col ${c.col}${c.selected ? ` <span class="a">(${c.selected} sel)</span>` : ""}${c.cursors > 1 ? ` · ${c.cursors} cursors` : ""}</button>` : ""}
       ${d ? `<button class="sb__it" data-cmd="ui:workbench.action.editor.changeLanguageMode">${esc(languageName(d.language))}</button>` : ""}
-      ${d && lsp ? `<span class="sb__it" title="language server">lsp ${lsp === "running" ? '<span class="a">●</span>' : lsp === "starting" ? "⠋" : "✗"}</span>` : ""}
+      ${d && lsp ? (lsp === "missing" || lsp === "failed" ? `<button class="sb__it" data-cmd="ui:glyph.lsp.install" title="no language server running. click to install">lsp ${lsp === "missing" ? "○" : "✗"}</button>` : `<span class="sb__it" title="language server">lsp ${lsp === "running" ? '<span class="a">●</span>' : "⠋"}</span>`) : ""}
       <button class="sb__it" data-cmd="ui:workbench.view.extensions">${host}</button>
       <span class="sb__it">utf-8 · lf</span>
     </div>`;

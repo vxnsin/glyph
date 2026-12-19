@@ -7,6 +7,7 @@ import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import type { EditorState, Text } from "@codemirror/state";
 import { invoke, listen } from "./ipc";
 import { bus, esc, run, settings, state } from "./core";
+import { languageName } from "./contrib";
 import { hostRequest, hostProviders } from "./exthost";
 import { snippetsFor, toTemplate } from "./snippets";
 import { log } from "./ui/output";
@@ -16,25 +17,40 @@ import { toast } from "./ui/overlays";
 // servers glyph knows how to start without any setup. "npm" ones can be installed from the
 // settings page into ~/.glyph/servers; the others come with their toolchain (rustup, go, llvm).
 // settings "lsp.servers" overrides or extends this per language.
-type ServerConf = { command: string; args?: string[]; npm?: string[]; via?: string };
+type ServerConf = { command: string; args?: string[]; npm?: string[]; run?: string; via?: string; name?: string };
+const TS = { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"], name: "TypeScript / JavaScript" };
+const CSS_ = { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"], name: "CSS" };
+const JSON_ = { command: "vscode-json-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"], name: "JSON" };
+const CLANGD = { command: "clangd", run: "winget install -e --id LLVM.LLVM", name: "C / C++ (clangd)" };
 export const CATALOG: Record<string, ServerConf> = {
-  typescript: { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"] },
-  javascript: { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"] },
-  typescriptreact: { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"] },
-  javascriptreact: { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"] },
-  html: { command: "vscode-html-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
-  css: { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
-  scss: { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
-  less: { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
-  json: { command: "vscode-json-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
-  jsonc: { command: "vscode-json-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
-  python: { command: "pyright-langserver", args: ["--stdio"], npm: ["pyright"] },
-  yaml: { command: "yaml-language-server", args: ["--stdio"], npm: ["yaml-language-server"] },
-  shellscript: { command: "bash-language-server", args: ["start"], npm: ["bash-language-server"] },
-  rust: { command: "rust-analyzer", via: "rustup component add rust-analyzer" },
-  go: { command: "gopls", via: "go install golang.org/x/tools/gopls@latest" },
-  c: { command: "clangd", via: "llvm / winget install LLVM.LLVM" },
-  cpp: { command: "clangd", via: "llvm / winget install LLVM.LLVM" },
+  typescript: TS, javascript: TS, typescriptreact: TS, javascriptreact: TS,
+  html: { command: "vscode-html-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"], name: "HTML" },
+  css: CSS_, scss: CSS_, less: CSS_,
+  json: JSON_, jsonc: JSON_,
+  python: { command: "pyright-langserver", args: ["--stdio"], npm: ["pyright"], name: "Python (pyright)" },
+  yaml: { command: "yaml-language-server", args: ["--stdio"], npm: ["yaml-language-server"], name: "YAML" },
+  shellscript: { command: "bash-language-server", args: ["start"], npm: ["bash-language-server"], name: "Bash" },
+  vue: { command: "vue-language-server", args: ["--stdio"], npm: ["@vue/language-server", "typescript"], name: "Vue" },
+  svelte: { command: "svelteserver", args: ["--stdio"], npm: ["svelte-language-server", "typescript"], name: "Svelte" },
+  astro: { command: "astro-ls", args: ["--stdio"], npm: ["@astrojs/language-server", "typescript"], name: "Astro" },
+  php: { command: "intelephense", args: ["--stdio"], npm: ["intelephense"], name: "PHP (intelephense)" },
+  dockerfile: { command: "docker-langserver", args: ["--stdio"], npm: ["dockerfile-language-server-nodejs"], name: "Dockerfile" },
+  prisma: { command: "prisma-language-server", args: ["--stdio"], npm: ["@prisma/language-server"], name: "Prisma" },
+  sql: { command: "sql-language-server", args: ["up", "--method", "stdio"], npm: ["sql-language-server"], name: "SQL" },
+  rust: { command: "rust-analyzer", run: "rustup component add rust-analyzer", name: "Rust" },
+  go: { command: "gopls", run: "go install golang.org/x/tools/gopls@latest", name: "Go" },
+  c: CLANGD, cpp: CLANGD,
+  toml: { command: "taplo", args: ["lsp", "stdio"], run: "cargo install taplo-cli --locked --features lsp", name: "TOML (taplo)" },
+  csharp: { command: "csharp-ls", run: "dotnet tool install --global csharp-ls", name: "C#" },
+  ruby: { command: "ruby-lsp", run: "gem install ruby-lsp", name: "Ruby" },
+  dart: { command: "dart", args: ["language-server", "--protocol=lsp"], via: "comes with the dart sdk", name: "Dart" },
+  lua: { command: "lua-language-server", via: "lua-language-server on PATH (github.com/LuaLS)", name: "Lua" },
+  zig: { command: "zls", via: "zls on PATH (github.com/zigtools/zls)", name: "Zig" },
+  java: { command: "jdtls", via: "eclipse jdt.ls (jdtls) on PATH", name: "Java" },
+  kotlin: { command: "kotlin-language-server", via: "kotlin-language-server on PATH", name: "Kotlin" },
+  elixir: { command: "elixir-ls", via: "elixir-ls on PATH", name: "Elixir" },
+  swift: { command: "sourcekit-lsp", via: "comes with the swift toolchain", name: "Swift" },
+  nix: { command: "nil", via: "nil on PATH", name: "Nix" },
 };
 export const serverConf = (language: string): ServerConf | undefined =>
   settings.get<Record<string, ServerConf>>("lsp.servers", {})[language] ?? CATALOG[language];
@@ -42,35 +58,69 @@ export const serverConf = (language: string): ServerConf | undefined =>
 const nagged = new Set<string>();
 /** one row per distinct server, for the settings page */
 export async function lspStatus() {
-  const rows = new Map<string, { langs: string[]; cmd: string; install?: string; via?: string }>();
+  const rows = new Map<string, { langs: string[]; cmd: string; install?: string; via?: string; name?: string }>();
   const langs = new Set([...Object.keys(CATALOG), ...Object.keys(settings.get<Record<string, ServerConf>>("lsp.servers", {}))]);
   for (const l of langs) {
     const c = serverConf(l);
     if (!c?.command) continue;
     const r = rows.get(c.command);
     if (r) r.langs.push(l);
-    else rows.set(c.command, { langs: [l], cmd: [c.command, ...(c.args ?? [])].join(" "), install: c.npm?.join(" "), via: c.via });
+    else rows.set(c.command, { langs: [l], cmd: [c.command, ...(c.args ?? [])].join(" "), install: c.npm?.join(" ") ?? c.run, via: c.via, name: c.name });
   }
   const list = [...rows.values()];
   const [found, dir] = await invoke<[boolean[], string]>("lsp_which", { commands: list.map(r => r.cmd.split(" ")[0]) }).catch(() => [list.map(() => false), ""] as [boolean[], string]);
   serversDir = dir;
-  return list.map((r, i) => ({ lang: r.langs[0], label: r.langs.slice(0, 2).join(", ") + (r.langs.length > 2 ? " …" : ""), cmd: r.cmd, install: r.install, via: r.via, found: found[i] }));
+  return list.map((r, i) => ({ lang: r.langs[0], label: r.name ?? r.langs.slice(0, 2).join(", "), cmd: r.cmd, install: r.install, via: r.via, found: found[i] }));
 }
 let serversDir = "";
 bus.on("lsp:status", async () => { setLspStatus(await lspStatus()); bus.emit("lsp:status:done"); });
-bus.on("lsp:install", async (lang: string) => {
+bus.on("lsp:install", (lang: string) => void installServer(lang));
+
+/** runs the install in the terminal (so you see npm or rustup work), then starts the server once it shows up */
+export async function installServer(lang: string) {
   const c = serverConf(lang);
-  if (!c?.npm) return;
+  if (!c?.npm && !c?.run) return;
   if (!serversDir) await lspStatus();
-  await run("glyph.terminal.run", `npm install --prefix "${serversDir}" --no-fund --no-audit ${c.npm.join(" ")}`);
-  toast("installing in the terminal. open a file of that language again when npm is done", "info", 6000);
-  for (const [l, st] of servers) if (st === "failed" && serverConf(l)?.command === c.command) servers.delete(l);
-});
+  const npm = navigator.userAgent.includes("Windows") ? "npm.cmd" : "npm"; // npm.ps1 trips over the execution policy
+  const cmd = c.npm ? `${npm} install --prefix "${serversDir}" --no-fund --no-audit ${c.npm.join(" ")}` : c.run!;
+  await run("glyph.terminal.run", cmd);
+  toast(`installing ${c.name ?? c.command} in the terminal…`, "info", 5000);
+  for (let i = 0; i < 120; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    const [[ok]] = await invoke<[boolean[], string]>("lsp_which", { commands: [c.command] }).catch(() => [[false], ""] as [boolean[], string]);
+    if (!ok) continue;
+    for (const [l] of [...servers]) if (serverConf(l)?.command === c.command) servers.delete(l);
+    const langs = new Set([...state.docs.values()].map(d => d.language).filter(l => serverConf(l)?.command === c.command));
+    for (const l of langs) await ensureServer(l);
+    toast(`${c.name ?? c.command} is ready`, "ok");
+    bus.emit("lsp:status");
+    return;
+  }
+}
+
+const asked = new Set<string>();
+async function suggestInstall(lang: string, c: ServerConf) {
+  if (asked.has(c.command) || !settings.get("lsp.suggestInstall", true)) return;
+  const ignored = settings.get<string[]>("lsp.ignored", []);
+  if (ignored.includes(c.command)) return;
+  asked.add(c.command);
+  const canInstall = !!(c.npm || c.run);
+  const how = c.npm ? `installs ${c.npm.join(", ")} with npm into ~/.glyph/servers` : c.run ? `runs: ${c.run}` : c.via ?? `${c.command} needs to be on PATH`;
+  const { notify } = await import("./ui/notify");
+  const r = await notify({
+    title: `no language server for ${languageName(lang)}`,
+    body: `completion, errors and go to definition need ${c.name ?? c.command}. ${how}.`,
+    actions: canInstall ? [{ label: "install", primary: true }, { label: "ignore" }] : [{ label: "ok" }],
+    checkbox: "don't remind me",
+  });
+  if (r.checked) await settings.set("lsp.ignored", [...ignored, c.command]);
+  if (canInstall && r.action === 0) await installServer(lang);
+}
 
 type LspPos = { line: number; character: number };
 type LspRange = { start: LspPos; end: LspPos };
 
-export const servers = new Map<string, "starting" | "running" | "failed">();
+export const servers = new Map<string, "starting" | "running" | "failed" | "missing">();
 
 export function posToLsp(doc: Text, pos: number): LspPos {
   const l = doc.lineAt(pos);
@@ -88,6 +138,13 @@ export async function ensureServer(language: string) {
   if (!conf?.command) return;
   servers.set(language, "starting");
   bus.emit("lsp", null);
+  const [[found]] = await invoke<[boolean[], string]>("lsp_which", { commands: [conf.command] }).catch(() => [[true], ""] as [boolean[], string]);
+  if (!found) {
+    servers.set(language, "missing");
+    bus.emit("lsp", null);
+    void suggestInstall(language, conf);
+    return;
+  }
   try {
     await invoke("lsp_start", { language, command: conf.command, args: conf.args ?? [], root: state.root || null });
     servers.set(language, "running");
@@ -95,10 +152,7 @@ export async function ensureServer(language: string) {
   } catch (e) {
     servers.set(language, "failed");
     log("lsp", `${language}: ${e}`, "warn");
-    if (!nagged.has(conf.command)) {
-      nagged.add(conf.command);
-      toast(conf.npm ? `no ${language} language server yet. settings → language servers → install` : `${conf.command} not found${conf.via ? ` (${conf.via})` : ""}`, "warn", 6000);
-    }
+    if (!nagged.has(conf.command)) { nagged.add(conf.command); toast(`${conf.command}: ${String(e).slice(0, 160)}`, "err", 6000); }
   }
   bus.emit("lsp", null);
 }

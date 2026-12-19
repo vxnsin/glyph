@@ -432,6 +432,7 @@ g("editor.action.commentLine", "toggle line comment", () => ed.commentLine(), un
 g("workbench.action.toggleSidebarVisibility", "toggle sidebar", () => mainEl.classList.toggle("side-off"), "ctrl+b", "view");
 g("workbench.view.explorer", "show files", () => showSide("files"), "ctrl+shift+e", "view");
 g("workbench.view.extensions", "extensions", () => { if (cat !== "files") showCat("files"); showSide("ext"); requestAnimationFrame(() => app.querySelector<HTMLInputElement>(".exts__q")?.focus()); }, "ctrl+shift+x", "view");
+g("glyph.lsp.install", "install language server for this file", async () => { const d = state.docs.get(state.active); if (d) { const { installServer } = await import("./lsp"); await installServer(d.language); } }, undefined, "preferences");
 g("glyph.openExternal", "open link in browser", (url: string) => (inTauri ? openUrl(url) : window.open(url, "_blank")), undefined, "glyph", true);
 g("workbench.view.scm", "source control", () => { if (cat !== "files") showCat("files"); showSide("git"); }, "ctrl+shift+g", "view");
 g("workbench.action.openSettings", "settings", () => showCat("settings"), "ctrl+,", "preferences");

@@ -96,8 +96,10 @@ export function kill(t = current) {
 }
 
 /** opens the panel's terminal view, creating a terminal if there is none */
+let creating: Promise<Tab | null> | null = null;
 export async function focusTerminal() {
-  if (!tabs.length) await newTerminal();
+  if (creating) await creating;
+  else if (!tabs.length) { creating = newTerminal(); await creating; creating = null; }
   else if (current) show(current);
 }
 

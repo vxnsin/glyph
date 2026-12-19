@@ -6,6 +6,7 @@ import { APP, basename, bus, rel, settings, state } from "./core";
 import { languageName } from "./contrib";
 import { diagnostics } from "./lsp";
 import { log } from "./ui/output";
+import { cursorInfo } from "./editor";
 
 export const PLACEHOLDERS: [string, string][] = [
   ["{file}", "file name"], ["{path}", "path in the project"], ["{folder}", "folder of the file"], ["{lang}", "language"],
@@ -95,6 +96,6 @@ async function send() {
 
 export function startPresence() {
   for (const ev of ["active", "settings", "docs", "diagnostics"]) bus.on(ev, push);
-  bus.on("cursor", (line: number) => { if (line !== cursorLine) { cursorLine = line; if (/\{line\}/.test(get("discord.details") + get("discord.state"))) push(); } });
+  bus.on("cursor", () => { const line = cursorInfo()?.line ?? 1; if (line !== cursorLine) { cursorLine = line; if (/\{line\}/.test(get("discord.details") + get("discord.state"))) push(); } });
   push();
 }
