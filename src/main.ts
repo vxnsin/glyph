@@ -43,7 +43,7 @@ const app = document.getElementById("app")!;
 app.innerHTML = `
   <header class="tb" data-tauri-drag-region>
     <div class="tb__dots"><button class="tb__dot" data-win="close" data-g="×" title="close"></button><button class="tb__dot" data-win="min" data-g="–" title="minimise"></button><button class="tb__dot" data-win="max" data-g="+" title="maximise"></button></div>
-    <span class="tb__logo" data-tauri-drag-region>${APP.name}</span>
+    <span class="tb__logo" data-tauri-drag-region><img src="/icon.png" alt="" class="tb__icon">${APP.name}</span>
     <nav class="cats" role="tablist">
       <button class="cat" data-cat="files"><span class="cat__k">1</span>editor</button>
       <button class="cat" data-cat="settings"><span class="cat__k">2</span>settings</button>

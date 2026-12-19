@@ -16,7 +16,8 @@ button{font:inherit;color:inherit}
 .tb__dot{width:10px;height:10px;border-radius:50%;background:var(--mo-border);border:0;padding:0;cursor:pointer;position:relative}
 .tb__dot:first-child{background:var(--mo-accent)}
 .tb__dot:hover::after{content:attr(data-g);position:absolute;inset:0;font-size:8px;line-height:10px;color:var(--mo-bg);font-weight:800;text-align:center}
-.tb__logo{color:var(--mo-accent);font-weight:800;letter-spacing:.5px}
+.tb__logo{color:var(--mo-accent);font-weight:800;letter-spacing:.5px;display:flex;align-items:center;gap:6px;cursor:pointer}
+.tb__icon{width:16px;height:16px;image-rendering:auto}
 .tb__title{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;color:var(--mo-muted)}
 .tb__title b{color:var(--mo-strong);font-weight:400}
 .tb__btn{background:none;border:1px solid transparent;color:var(--mo-faint);padding:1px 7px;cursor:pointer;font-size:10.5px}

@@ -1,39 +1,54 @@
-// draws the app icon: a red pixel "g" with a block cursor on black, 1024x1024 png.
-// run: node scripts/make-icon.mjs && npx tauri icon src-tauri/icons/source.png
-import { deflateSync } from "node:zlib";
+// draws the app icon as svg: a pixel "g" in a red gradient with a block cursor, scanlines and the
+// corner brackets of vensin.dev's boxes, on a dark rounded tile.
+// run: node scripts/make-icon.mjs && npx tauri icon src-tauri/icons/source.svg
 import { writeFileSync } from "node:fs";
 
 const G = [
-  "..........",
-  "..........",
-  "..######..",
-  ".##....##.",
-  ".##....##.",
-  ".##....##.",
-  "..#######.",
-  ".......##.",
-  ".##....##.",
-  "..######..",
-  "..........",
+  ".#######.",
+  "##.....##",
+  "##.....##",
+  "##.....##",
+  "##....###",
+  ".#####.##",
+  ".......##",
+  "##.....##",
+  ".#######.",
 ];
-const S = 1024, cell = 72, ox = Math.round((S - G[0].length * cell) / 2) - 40, oy = Math.round((S - G.length * cell) / 2);
-const px = Buffer.alloc(S * S * 4);
-const set = (x, y, [r, g, b]) => { const i = (y * S + x) * 4; px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255; };
-for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) set(x, y, [0, 0, 0]);
-const block = (cx, cy, w, h, c) => { for (let y = cy; y < cy + h; y++) for (let x = cx; x < cx + w; x++) set(x, y, c); };
-G.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "#") block(ox + c * cell + 4, oy + r * cell + 4, cell - 8, cell - 8, [255, 42, 42]); }));
-// cursor block to the right of the glyph
-block(ox + 10 * cell + 8, oy + 7 * cell + 4, cell - 8, cell * 2 - 8, [232, 232, 232]);
-// thin corner brackets like the site's boxes
-const k = 40, t = 10, m = 40;
-block(m, m, k * 3, t, [255, 42, 42]); block(m, m, t, k * 3, [255, 42, 42]);
-block(S - m - k * 3, S - m - t, k * 3, t, [255, 42, 42]); block(S - m - t, S - m - k * 3, t, k * 3, [255, 42, 42]);
+const S = 1024, cell = 58, gap = 6;
+const cols = G[0].length + 1 + 2; // glyph, a gap, a two-cell cursor
+const ox = Math.round((S - cols * cell) / 2), oy = Math.round((S - G.length * cell) / 2) + 6;
 
-const raw = Buffer.alloc((S * 4 + 1) * S);
-for (let y = 0; y < S; y++) { raw[y * (S * 4 + 1)] = 0; px.copy(raw, y * (S * 4 + 1) + 1, y * S * 4, (y + 1) * S * 4); }
-const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
-const crc = b => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-const chunk = (type, data) => { const l = Buffer.alloc(4); l.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
-const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(S, 0); ihdr.writeUInt32BE(S, 4); ihdr[8] = 8; ihdr[9] = 6;
-const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-writeFileSync(process.argv[2] ?? "src-tauri/icons/source.png", png);
+const rects = [];
+G.forEach((row, r) => [...row].forEach((ch, c) => {
+  if (ch === "#") rects.push(`<rect x="${ox + c * cell + gap / 2}" y="${oy + r * cell + gap / 2}" width="${cell - gap}" height="${cell - gap}" rx="6"/>`);
+}));
+const cursor = `<rect x="${ox + (G[0].length + 1) * cell + gap / 2}" y="${oy + 1 * cell + gap / 2}" width="${cell * 2 - gap}" height="${cell * 5 - gap}" rx="6"/>`;
+
+const k = 118, t = 16, m = 128; // bracket length, thickness, inset
+const lines = [];
+for (let y = 0; y < S; y += 8) lines.push(`<rect x="0" y="${y}" width="${S}" height="3"/>`);
+
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#161616"/><stop offset="1" stop-color="#050505"/></linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#ff5a4a"/><stop offset="0.55" stop-color="#ff2a2a"/><stop offset="1" stop-color="#b80f1a"/></linearGradient>
+    <linearGradient id="cur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfcfcf"/></linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="26"/></filter>
+    <clipPath id="clip"><rect x="40" y="40" width="${S - 80}" height="${S - 80}" rx="210"/></clipPath>
+  </defs>
+  <rect x="40" y="40" width="${S - 80}" height="${S - 80}" rx="210" fill="url(#tile)"/>
+  <g clip-path="url(#clip)">
+    <g fill="#ff2a2a" opacity="0.55" filter="url(#glow)">${rects.join("")}</g>
+    <g fill="url(#red)">${rects.join("")}</g>
+    <g fill="url(#cur)">${cursor}</g>
+    <g fill="#000" opacity="0.22">${lines.join("")}</g>
+  </g>
+  <g fill="#ff2a2a">
+    <rect x="${m}" y="${m}" width="${k}" height="${t}" rx="3"/><rect x="${m}" y="${m}" width="${t}" height="${k}" rx="3"/>
+    <rect x="${S - m - k}" y="${S - m - t}" width="${k}" height="${t}" rx="3"/><rect x="${S - m - t}" y="${S - m - k}" width="${t}" height="${k}" rx="3"/>
+  </g>
+  <rect x="40.5" y="40.5" width="${S - 81}" height="${S - 81}" rx="210" fill="none" stroke="#2c2c2c" stroke-width="3"/>
+</svg>
+`;
+writeFileSync(process.argv[2] ?? "src-tauri/icons/source.svg", svg);
+console.log("wrote", process.argv[2] ?? "src-tauri/icons/source.svg");
