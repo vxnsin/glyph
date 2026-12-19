@@ -7,6 +7,7 @@ export type Installed = { id: string; path: string; builtin: boolean; manifest: 
 export type Language = { id: string; extensions: string[]; filenames: string[]; aliases: string[]; firstLine?: string; configuration?: string; ext: string };
 export type Grammar = { language?: string; scopeName: string; path: string; injectTo?: string[]; embeddedLanguages?: Record<string, string>; ext: string };
 export type Theme = { id: string; label: string; uiTheme: string; path: string; ext: string };
+export type IconTheme = { id: string; label: string; path: string; ext: string };
 export type Snippets = { language: string; path: string; ext: string };
 export type ContribCommand = { command: string; title: string; category?: string; ext: string; enablement?: string };
 export type Keybinding = { command: string; key: string; when?: string; args?: any; ext: string };
@@ -17,6 +18,7 @@ export const contrib = {
   languages: new Map<string, Language>(),
   grammars: [] as Grammar[],
   themes: [] as Theme[],
+  iconThemes: [] as IconTheme[],
   snippets: [] as Snippets[],
   commands: [] as ContribCommand[],
   keybindings: [] as Keybinding[],
@@ -45,7 +47,7 @@ export async function loadContributions() {
   const exts = await invoke<Installed[]>("ext_list");
   contrib.exts = exts;
   contrib.languages.clear();
-  contrib.grammars = []; contrib.themes = []; contrib.snippets = []; contrib.commands = []; contrib.keybindings = [];
+  contrib.grammars = []; contrib.themes = []; contrib.iconThemes = []; contrib.snippets = []; contrib.commands = []; contrib.keybindings = [];
   contrib.menus.clear();
   const isWin = navigator.userAgent.includes("Windows"), isMac = navigator.userAgent.includes("Mac");
   for (const e of exts) {
@@ -65,6 +67,7 @@ export async function loadContributions() {
     }
     for (const g of c.grammars ?? []) if (g.path && g.scopeName) contrib.grammars.push({ language: g.language, scopeName: g.scopeName, path: join(e.path, g.path), injectTo: g.injectTo, embeddedLanguages: g.embeddedLanguages, ext: e.id });
     for (const t of c.themes ?? []) contrib.themes.push({ id: t.id ?? loc(t.label, table), label: loc(t.label, table), uiTheme: t.uiTheme ?? "vs-dark", path: join(e.path, t.path), ext: e.id });
+    for (const t of c.iconThemes ?? []) contrib.iconThemes.push({ id: t.id, label: loc(t.label, table), path: join(e.path, t.path), ext: e.id });
     for (const s of c.snippets ?? []) if (s.path) contrib.snippets.push({ language: s.language ?? "*", path: join(e.path, s.path), ext: e.id });
     for (const cmd of c.commands ?? []) contrib.commands.push({ command: cmd.command, title: loc(cmd.title, table), category: cmd.category ? loc(cmd.category, table) : undefined, ext: e.id, enablement: cmd.enablement });
     for (const k of c.keybindings ?? []) {

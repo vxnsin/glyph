@@ -12,7 +12,7 @@ import { applyTheme } from "./theme";
 import { resetGrammars } from "./textmate";
 import { clearSnippetCache } from "./snippets";
 import * as ed from "./editor";
-import { editorBridge, runExtCommand, startHost, restartHost } from "./exthost";
+import { editorBridge, runExtCommand, startHost, restartHost, hostRequest } from "./exthost";
 import { diagnostics } from "./lsp";
 import { mountTree, refresh as refreshTree, collapseAll } from "./ui/tree";
 import { mountTerminal, newTerminal, focusTerminal, kill as killTerminal, sendTo, terminalCount } from "./ui/terminal";
@@ -22,6 +22,10 @@ import { openMenu, toast } from "./ui/overlays";
 import { palette } from "./ui/palette";
 import { channels, render as renderOutput, shownChannel, show as showOutput, log } from "./ui/output";
 import { startBackground } from "./fx/background";
+import { mountGit, refreshGit } from "./ui/git";
+import { renderMarket, renderSettingsPage } from "./ui/pages";
+import { loadIconTheme } from "./icons";
+import { startPresence } from "./presence";
 
 const LOGO = [
   " ██████  ██      ██    ██ ██████  ██   ██",
@@ -37,19 +41,33 @@ app.innerHTML = `
   <header class="tb" data-tauri-drag-region>
     <div class="tb__dots"><button class="tb__dot" data-win="close" data-g="×" title="close"></button><button class="tb__dot" data-win="min" data-g="–" title="minimise"></button><button class="tb__dot" data-win="max" data-g="+" title="maximise"></button></div>
     <span class="tb__logo" data-tauri-drag-region>${APP.name}</span>
+    <nav class="cats" role="tablist">
+      <button class="cat" data-cat="start"><span class="cat__k">1</span>start</button>
+      <button class="cat" data-cat="files"><span class="cat__k">2</span>files</button>
+      <button class="cat" data-cat="extensions"><span class="cat__k">3</span>extensions</button>
+      <button class="cat" data-cat="settings"><span class="cat__k">4</span>settings</button>
+    </nav>
     <div class="tb__title" data-tauri-drag-region></div>
     <button class="tb__btn" data-cmd="workbench.action.showCommands">commands<span class="mo-kbd">ctrl+shift+p</span></button>
   </header>
   <div class="main">
+    <nav class="act" aria-label="views">
+      <button class="act__it act__it--on" data-side="files" title="file manager · ctrl+shift+e"><svg viewBox="0 0 16 16"><path d="M2 2h5l2 2h5v10H2z"/></svg></button>
+      <button class="act__it" data-side="git" title="source control / github · ctrl+shift+g"><svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="6" r="1.8"/><path d="M4 5.3v5.4M12 7.8c0 3-8 1.5-8 3"/></svg><span class="act__n" data-n="git"></span></button>
+      <button class="act__it" data-side="ext" title="installed extensions · ctrl+shift+x"><svg viewBox="0 0 16 16"><path d="M2 2h5v5H2zM9 9h5v5H9zM2 9h5v5H2zM10 1.5l4.5 4.5L10 10.5 5.5 6z"/></svg></button>
+      <span class="act__sp"></span>
+      <button class="act__it" data-cat="settings" title="settings · ctrl+,"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg></button>
+    </nav>
     <aside class="side">
-      <div class="side__tabs"><button class="side__tab side__tab--on" data-side="files">files</button><button class="side__tab" data-side="ext">extensions</button></div>
+      <div class="side__hd"></div>
       <div class="side__body" data-view="files"></div>
+      <div class="side__body" data-view="git" style="display:none"></div>
       <div class="side__body" data-view="ext" style="display:none"></div>
       <div class="side__resize"></div>
     </aside>
     <section class="work">
       <div class="tabs" role="tablist"></div>
-      <div class="editors"><div class="welcome"></div></div>
+      <div class="editors"><div class="nofile"><span class="mo-a">›</span> no file open · <span class="mo-kbd">ctrl+p</span> go to file · <span class="mo-kbd">ctrl+o</span> open folder</div></div>
       <div class="panel">
         <div class="panel__resize"></div>
         <div class="panel__bar">
@@ -70,12 +88,34 @@ app.innerHTML = `
           <div class="panel__view probs" data-pv="problems"></div>
         </div>
       </div>
+      <div class="page welcome" data-page="start"></div>
+      <div class="page" data-page="extensions"></div>
+      <div class="page" data-page="settings"></div>
     </section>
   </div>
   <footer class="sb"></footer>`;
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.querySelector<T>(s)!;
-const mainEl = $(".main"), work = $(".work"), tabsEl = $(".tabs"), welcome = $(".welcome"), titleEl = $(".tb__title");
+const mainEl = $(".main"), work = $(".work"), tabsEl = $(".tabs"), welcome = $(".welcome"), titleEl = $(".tb__title"), nofile = $(".nofile");
+
+// ---------- categories (top tabs) ----------
+type Cat = "start" | "files" | "extensions" | "settings";
+let cat: Cat = "start";
+function showCat(c: Cat) {
+  cat = c;
+  app.querySelectorAll<HTMLElement>(".cat").forEach(b => b.classList.toggle("cat--on", b.dataset.cat === c));
+  app.querySelectorAll<HTMLElement>(".page").forEach(p => p.classList.toggle("page--on", p.dataset.page === c));
+  work.classList.toggle("work--page", c !== "files");
+  if (c === "start") { renderWelcome(); startWelcomeFx(); } else stopWelcomeFx();
+  if (c === "extensions") renderMarket(app.querySelector<HTMLElement>("[data-page=extensions]")!);
+  if (c === "settings") renderSettingsPage(app.querySelector<HTMLElement>("[data-page=settings]")!);
+  if (c === "files") requestAnimationFrame(() => ed.view?.focus());
+}
+app.querySelectorAll<HTMLElement>("[data-cat]").forEach(b => b.onclick = () => showCat(b.dataset.cat as Cat));
+let booting = true;
+bus.on("active", (p: string) => { if (p && cat !== "files" && !booting) showCat("files"); });
+// keys 1-4 with alt switch the top tabs
+for (const [i, c] of (["start", "files", "extensions", "settings"] as Cat[]).entries()) command({ id: "glyph.cat." + c, title: "go to " + c, category: "view", key: "alt+" + (i + 1), run: () => showCat(c), source: "glyph" });
 
 // ---------- window controls ----------
 app.querySelectorAll<HTMLElement>("[data-win]").forEach(b => b.onclick = async () => {
@@ -97,13 +137,19 @@ async function confirmCloseAll() {
 
 // ---------- sidebar ----------
 
-function showSide(which: "files" | "ext") {
-
+type Side = "files" | "git" | "ext";
+let side: Side = "files";
+const SIDE_TITLES: Record<Side, string> = { files: "file manager", git: "source control", ext: "installed extensions" };
+function showSide(which: Side, toggle = false) {
+  if (toggle && which === side && !mainEl.classList.contains("side-off")) { mainEl.classList.add("side-off"); return; }
+  side = which;
   mainEl.classList.remove("side-off");
-  app.querySelectorAll<HTMLElement>(".side__tab").forEach(t => t.classList.toggle("side__tab--on", t.dataset.side === which));
+  app.querySelectorAll<HTMLElement>(".act__it[data-side]").forEach(t => t.classList.toggle("act__it--on", t.dataset.side === which));
   app.querySelectorAll<HTMLElement>(".side__body").forEach(v => (v.style.display = v.dataset.view === which ? "" : "none"));
+  $(".side__hd").textContent = SIDE_TITLES[which];
+  if (which === "git") void refreshGit();
 }
-app.querySelectorAll<HTMLElement>(".side__tab").forEach(t => t.onclick = () => showSide(t.dataset.side as any));
+app.querySelectorAll<HTMLElement>(".act__it[data-side]").forEach(t => t.onclick = () => showSide(t.dataset.side as Side, true));
 dragResize($(".side__resize"), "x", w => { mainEl.style.setProperty("--side-w", Math.max(160, Math.min(560, w)) + "px"); });
 
 // ---------- bottom panel ----------
@@ -165,10 +211,9 @@ function renderTabs() {
     return `<div class="tab${p === state.active ? " tab--on" : ""}${d.dirty ? " tab--dirty" : ""}" data-path="${esc(p)}" title="${esc(p)}" role="tab"><span class="tab__ic">■</span>${esc(d.name)}<button class="tab__x" aria-label="close"></button></div>`;
   }).join("");
   tabsEl.querySelector(".tab--on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  welcome.style.display = state.active ? "none" : "";
+  nofile.style.display = state.active ? "none" : "";
   const d = state.docs.get(state.active);
   titleEl.innerHTML = d ? `${state.root ? esc(basename(state.root)) + " › " : ""}<b>${esc(rel(d.path))}</b>${d.dirty ? " ●" : ""}` : state.root ? `<b>${esc(basename(state.root))}</b>` : "";
-  if (welcome.style.display !== "none") startWelcomeFx(); else stopWelcomeFx();
   persistSession();
 }
 tabsEl.addEventListener("mousedown", e => {
@@ -203,14 +248,16 @@ function renderWelcome() {
     <div class="mo-crt mo-crt--contained"></div>
     <div class="welcome__in">
       <pre class="welcome__logo">${LOGO}</pre>
-      <p class="welcome__sub"><span class="mo-a">›</span> a code editor that runs vs code extensions <span class="mo-cur">█</span></p>
+      <p class="welcome__sub"><span class="mo-a">›</span> every glyph counts. <span class="mo-cur">█</span></p>
       <div class="mo-box">
         <div class="mo-tb"><span class="mo-tb__dot"></span><span class="mo-tb__dot"></span><span class="mo-tb__dot"></span><span class="mo-tb__t">~/start</span></div>
         <div class="welcome__acts">
           <button class="welcome__act" data-cmd="workbench.action.files.openFolder">open folder <span class="mo-kbd">ctrl+o</span></button>
           <button class="welcome__act" data-cmd="workbench.action.quickOpen">go to file <span class="mo-kbd">ctrl+p</span></button>
           <button class="welcome__act" data-cmd="workbench.action.showCommands">commands <span class="mo-kbd">ctrl+shift+p</span></button>
-          <button class="welcome__act" data-cmd="workbench.view.extensions">extensions <span class="mo-kbd">ctrl+shift+x</span></button>
+          <button class="welcome__act" data-cmd="glyph.cat.extensions">extensions <span class="mo-kbd">ctrl+shift+x</span></button>
+          <button class="welcome__act" data-cmd="workbench.view.scm">source control <span class="mo-kbd">ctrl+shift+g</span></button>
+          <button class="welcome__act" data-cmd="glyph.cat.settings">settings <span class="mo-kbd">ctrl+,</span></button>
           <button class="welcome__act" data-cmd="workbench.action.selectTheme">theme <span class="mo-kbd">ctrl+k t</span></button>
           <button class="welcome__act" data-cmd="workbench.action.terminal.toggleTerminal">terminal <span class="mo-kbd">ctrl+\`</span></button>
         </div>
@@ -218,7 +265,6 @@ function renderWelcome() {
       </div>
     </div>`;
   welcome.querySelectorAll<HTMLElement>("[data-recent]").forEach(b => b.onclick = () => openFolder(b.dataset.recent!));
-  if (welcome.style.display !== "none") startWelcomeFx();
 }
 function startWelcomeFx() {
   if (stopFx || !settings.get("workbench.asciiBackground", true)) return;
@@ -254,6 +300,7 @@ async function openFolder(path?: string) {
   await refreshTree();
   renderTabs();
   showSide("files");
+  if (!booting) showCat("files");
   void restartHost();
   const session = JSON.parse(localStorage.getItem("glyph.session:" + path) ?? "null");
   if (session?.open?.length) {
@@ -338,7 +385,20 @@ g("editor.action.formatDocument", "format document", () => ed.formatDocument(), 
 g("editor.action.commentLine", "toggle line comment", () => ed.commentLine(), undefined, "editor");
 g("workbench.action.toggleSidebarVisibility", "toggle sidebar", () => mainEl.classList.toggle("side-off"), "ctrl+b", "view");
 g("workbench.view.explorer", "show files", () => showSide("files"), "ctrl+shift+e", "view");
-g("workbench.view.extensions", "show extensions", () => showSide("ext"), "ctrl+shift+x", "view");
+g("workbench.view.extensions", "extensions marketplace", () => showCat("extensions"), "ctrl+shift+x", "view");
+g("workbench.view.extensions.installed", "show installed extensions", () => { showCat("files"); showSide("ext"); }, undefined, "view");
+g("workbench.view.scm", "source control", () => { if (cat !== "files") showCat("files"); showSide("git"); }, "ctrl+shift+g", "view");
+g("workbench.action.openSettings", "settings", () => showCat("settings"), "ctrl+,", "preferences");
+g("workbench.action.selectIconTheme", "file icon theme", async () => {
+  const items = [...contrib.iconThemes.map(t => ({ id: t.id, label: t.label, description: t.ext })), { id: "glyph", label: "glyph", description: "plain characters" }];
+  const i = await palette({ mode: "pick", title: "file icons", items });
+  if (i != null) await settings.set("workbench.iconTheme", items[i].id);
+}, undefined, "preferences");
+g("glyph.terminal.run", "run in terminal", async (cmd: string) => {
+  showPanel("terminal");
+  await focusTerminal();
+  sendTo("", cmd + "\r");
+}, undefined, "terminal", true);
 g("workbench.action.togglePanel", "toggle panel", () => (work.classList.contains("panel-on") ? hidePanel() : showPanel(panelView)), "ctrl+j", "view");
 g("workbench.action.terminal.toggleTerminal", "toggle terminal", () => (work.classList.contains("panel-on") && panelView === "terminal" ? hidePanel() : showPanel("terminal")), "ctrl+`", "terminal");
 g("glyph.terminal.new", "new terminal", (cwd?: string) => { showPanel("terminal"); if (terminalCount()) void newTerminal(typeof cwd === "string" ? cwd : undefined); }, "ctrl+shift+`", "terminal");
@@ -353,7 +413,7 @@ g("workbench.action.selectTheme", "color theme", async () => {
   if (i == null) return;
   await settings.set("workbench.colorTheme", contrib.themes[i].label);
 }, "ctrl+k t", "preferences");
-g("workbench.action.openSettingsJson", "open settings (json)", () => ed.openDoc(settings.path), "ctrl+,", "preferences");
+g("workbench.action.openSettingsJson", "open settings (json)", () => ed.openDoc(settings.path), undefined, "preferences");
 g("workbench.action.editor.changeLanguageMode", "change language mode", async () => {
   if (!state.active) return;
   const ids = [...contrib.languages.keys(), "plaintext"].sort();
@@ -428,9 +488,11 @@ function dragResize(handle: HTMLElement, axis: "x" | "y", onMove: (v: number, e:
 bus.on("settings", async () => {
   const want = settings.get("workbench.colorTheme", "glyph crimson");
   if (want !== currentTheme) { currentTheme = want; await applyTheme(want); }
+  const icons = settings.get<string>("workbench.iconTheme", "material-icon-theme");
+  if (icons !== currentIcons) { currentIcons = icons; await loadIconTheme(); }
   if (!settings.get("workbench.asciiBackground", true)) stopWelcomeFx(); else if (!state.active) startWelcomeFx();
 });
-let currentTheme = "";
+let currentTheme = "", currentIcons = "";
 
 bus.on("extensions", async () => {
   resetGrammars();
@@ -440,6 +502,7 @@ bus.on("extensions", async () => {
   await applyTheme(settings.get("workbench.colorTheme", "glyph crimson"));
   currentTheme = settings.get("workbench.colorTheme", "glyph crimson");
   await ed.refreshLanguages();
+  await loadIconTheme();
 });
 
 async function boot() {
@@ -447,9 +510,13 @@ async function boot() {
   await loadContributions();
   currentTheme = settings.get("workbench.colorTheme", "glyph crimson");
   await applyTheme(currentTheme);
+  currentIcons = settings.get<string>("workbench.iconTheme", "material-icon-theme");
+  await loadIconTheme();
   ed.mountEditor($(".editors"));
   await mountTree($("[data-view=files]"));
   mountExtensions($("[data-view=ext]"));
+  mountGit($("[data-view=git]"));
+  showSide("files");
   mountTerminal($("[data-pv=terminal]"), $(".term-tabs"));
   mountStatusbar($(".sb"));
   renderWelcome();
@@ -460,9 +527,12 @@ async function boot() {
   else void startHost();
   const q = new URLSearchParams(location.search);
   if (q.get("open")) await ed.openDoc(q.get("open")!);
+  booting = false;
+  startPresence();
+  showCat(q.get("cat") as Cat || (q.get("open") ? "files" : "start"));
 }
 
 boot().catch(e => { console.error(e); toast(String(e), "err", 8000); });
 addEventListener("beforeunload", persistSession);
 // expose a little for debugging from devtools
-(window as any).glyph = { state, run, settings, contrib, prettyKey };
+(window as any).glyph = { state, run, settings, contrib, prettyKey, installFromOpenVsx, hostRequest, ed };

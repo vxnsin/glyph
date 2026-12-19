@@ -58,6 +58,7 @@ async function mock(cmd: string, a: any): Promise<unknown> {
     case "ext_dir": return "~/.glyph/extensions";
     case "path_exists": return a.path in demo;
     case "lsp_running": return [];
+    case "lsp_which": return [(a.commands as string[]).map(() => false), "~/.glyph/servers"];
     case "uri_of": return "file://" + a.path;
     case "doc_close": case "doc_rename": case "write_text": return null;
     default: throw new Error(`${cmd} needs the desktop app (browser preview)`);

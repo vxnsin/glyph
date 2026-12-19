@@ -1,7 +1,9 @@
+mod discord;
 mod docs;
 mod extensions;
 mod exthost;
 mod fs;
+mod git;
 mod lsp;
 mod pty;
 
@@ -104,6 +106,13 @@ async fn lsp_request(app: AppHandle, language: String, method: String, params: V
     .map_err(|e| json!(e.to_string()))?
 }
 
+/// which of these server commands can be started, and where npm should install missing ones
+#[tauri::command]
+fn lsp_which(commands: Vec<String>) -> (Vec<bool>, String) {
+    let found = commands.iter().map(|c| lsp::find_server(c).is_some()).collect();
+    (found, lsp::servers_dir().to_string_lossy().replace('\\', "/"))
+}
+
 #[tauri::command]
 fn lsp_running(lsp: State<'_, Lsp>) -> Vec<String> {
     lsp.servers.lock().keys().cloned().collect()
@@ -157,6 +166,7 @@ fn settings_write(text: String) -> Result<(), String> {
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(Docs::default())
         .manage(Lsp::default())
         .manage(ExtHost::default())
@@ -173,6 +183,7 @@ pub fn run() {
             fs::path_exists,
             fs::list_files,
             fs::home_dir,
+            git::git,
             doc_open,
             doc_change,
             doc_save,
@@ -182,6 +193,9 @@ pub fn run() {
             lsp_start,
             lsp_request,
             lsp_running,
+            lsp_which,
+            discord::discord_set,
+            discord::discord_clear,
             uri_of,
             exthost_start,
             exthost_send,
@@ -203,6 +217,7 @@ pub fn run() {
         if let RunEvent::Exit = event {
             handle.state::<Lsp>().stop_all();
             handle.state::<ExtHost>().stop();
+            discord::clear();
         }
     });
 }

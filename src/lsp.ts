@@ -6,10 +6,66 @@ import { hoverTooltip, type EditorView } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import type { EditorState, Text } from "@codemirror/state";
 import { invoke, listen } from "./ipc";
-import { bus, esc, settings, state } from "./core";
+import { bus, esc, run, settings, state } from "./core";
 import { hostRequest, hostProviders } from "./exthost";
 import { snippetsFor, toTemplate } from "./snippets";
 import { log } from "./ui/output";
+import { setLspStatus } from "./ui/pages";
+import { toast } from "./ui/overlays";
+
+// servers glyph knows how to start without any setup. "npm" ones can be installed from the
+// settings page into ~/.glyph/servers; the others come with their toolchain (rustup, go, llvm).
+// settings "lsp.servers" overrides or extends this per language.
+type ServerConf = { command: string; args?: string[]; npm?: string[]; via?: string };
+export const CATALOG: Record<string, ServerConf> = {
+  typescript: { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"] },
+  javascript: { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"] },
+  typescriptreact: { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"] },
+  javascriptreact: { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"] },
+  html: { command: "vscode-html-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
+  css: { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
+  scss: { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
+  less: { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
+  json: { command: "vscode-json-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
+  jsonc: { command: "vscode-json-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
+  python: { command: "pyright-langserver", args: ["--stdio"], npm: ["pyright"] },
+  yaml: { command: "yaml-language-server", args: ["--stdio"], npm: ["yaml-language-server"] },
+  shellscript: { command: "bash-language-server", args: ["start"], npm: ["bash-language-server"] },
+  rust: { command: "rust-analyzer", via: "rustup component add rust-analyzer" },
+  go: { command: "gopls", via: "go install golang.org/x/tools/gopls@latest" },
+  c: { command: "clangd", via: "llvm / winget install LLVM.LLVM" },
+  cpp: { command: "clangd", via: "llvm / winget install LLVM.LLVM" },
+};
+export const serverConf = (language: string): ServerConf | undefined =>
+  settings.get<Record<string, ServerConf>>("lsp.servers", {})[language] ?? CATALOG[language];
+
+const nagged = new Set<string>();
+/** one row per distinct server, for the settings page */
+export async function lspStatus() {
+  const rows = new Map<string, { langs: string[]; cmd: string; install?: string; via?: string }>();
+  const langs = new Set([...Object.keys(CATALOG), ...Object.keys(settings.get<Record<string, ServerConf>>("lsp.servers", {}))]);
+  for (const l of langs) {
+    const c = serverConf(l);
+    if (!c?.command) continue;
+    const r = rows.get(c.command);
+    if (r) r.langs.push(l);
+    else rows.set(c.command, { langs: [l], cmd: [c.command, ...(c.args ?? [])].join(" "), install: c.npm?.join(" "), via: c.via });
+  }
+  const list = [...rows.values()];
+  const [found, dir] = await invoke<[boolean[], string]>("lsp_which", { commands: list.map(r => r.cmd.split(" ")[0]) }).catch(() => [list.map(() => false), ""] as [boolean[], string]);
+  serversDir = dir;
+  return list.map((r, i) => ({ lang: r.langs[0], label: r.langs.slice(0, 2).join(", ") + (r.langs.length > 2 ? " …" : ""), cmd: r.cmd, install: r.install, via: r.via, found: found[i] }));
+}
+let serversDir = "";
+bus.on("lsp:status", async () => { setLspStatus(await lspStatus()); bus.emit("lsp:status:done"); });
+bus.on("lsp:install", async (lang: string) => {
+  const c = serverConf(lang);
+  if (!c?.npm) return;
+  if (!serversDir) await lspStatus();
+  await run("glyph.terminal.run", `npm install --prefix "${serversDir}" --no-fund --no-audit ${c.npm.join(" ")}`);
+  toast("installing in the terminal. open a file of that language again when npm is done", "info", 6000);
+  for (const [l, st] of servers) if (st === "failed" && serverConf(l)?.command === c.command) servers.delete(l);
+});
 
 type LspPos = { line: number; character: number };
 type LspRange = { start: LspPos; end: LspPos };
@@ -28,7 +84,7 @@ export function lspToPos(doc: Text, p: LspPos): number {
 
 export async function ensureServer(language: string) {
   if (servers.has(language)) return;
-  const conf = settings.get<Record<string, { command: string; args?: string[] }>>("lsp.servers", {})[language];
+  const conf = serverConf(language);
   if (!conf?.command) return;
   servers.set(language, "starting");
   bus.emit("lsp", null);
@@ -39,6 +95,10 @@ export async function ensureServer(language: string) {
   } catch (e) {
     servers.set(language, "failed");
     log("lsp", `${language}: ${e}`, "warn");
+    if (!nagged.has(conf.command)) {
+      nagged.add(conf.command);
+      toast(conf.npm ? `no ${language} language server yet. settings → language servers → install` : `${conf.command} not found${conf.via ? ` (${conf.via})` : ""}`, "warn", 6000);
+    }
   }
   bus.emit("lsp", null);
 }
@@ -94,9 +154,29 @@ export function completionSource(path: () => string, language: () => string) {
     })());
     jobs.push(snippetsFor(lang, p).then(s => { if (word && word.from !== word.to) options.push(...s); }));
     await Promise.all(jobs);
-    if (!options.length || ctx.aborted) return null;
+    if (ctx.aborted) return null;
+    if (word && word.to - word.from >= 2 && settings.get("editor.wordBasedSuggestions", true)) {
+      const have = new Set(options.map(o => o.label));
+      const cur = ctx.state.sliceDoc(word.from, word.to);
+      for (const w of wordsIn(ctx.state)) if (w !== cur && !have.has(w)) options.push({ label: w, type: "text", boost: -20 });
+    }
+    if (!options.length) return null;
     return { from, options, validFor: /^[\w$-]*$/ };
   };
+}
+
+// words of the open file for "suggest words" (cached per document state)
+const wordCache = new WeakMap<Text, string[]>();
+function wordsIn(st: EditorState): string[] {
+  const doc = st.doc;
+  let w = wordCache.get(doc);
+  if (w) return w;
+  const set = new Set<string>();
+  const text = doc.length > 400_000 ? doc.sliceString(0, 400_000) : doc.toString();
+  for (const m of text.matchAll(/[A-Za-z_$][\w$]{2,}/g)) { set.add(m[0]); if (set.size > 5000) break; }
+  w = [...set];
+  wordCache.set(doc, w);
+  return w;
 }
 
 // ---------- hover ----------

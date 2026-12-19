@@ -23,6 +23,8 @@ pub struct Server {
     next: AtomicI64,
     pending: Mutex<HashMap<i64, Sender<Reply>>>,
     pub capabilities: Mutex<Value>,
+    /// last stderr lines, used as the error when the server dies
+    stderr_tail: Mutex<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -149,6 +151,13 @@ fn read_loop(app: AppHandle, server: Arc<Server>, stdout: impl Read) {
             match r.read_line(&mut line) {
                 Ok(0) | Err(_) => {
                     let _ = app.emit("lsp://exit", &server.language);
+                    // fail whatever is still waiting instead of letting it time out
+                    std::thread::sleep(Duration::from_millis(150));
+                    let why = server.stderr_tail.lock().join(" / ");
+                    let msg = if why.is_empty() { "language server exited".to_string() } else { format!("language server exited: {why}") };
+                    for (_, tx) in server.pending.lock().drain() {
+                        let _ = tx.send(Err(json!(msg)));
+                    }
                     return;
                 }
                 Ok(_) => {}
@@ -227,7 +236,7 @@ impl Lsp {
         if let Some(s) = self.get(language) {
             return Ok(s.capabilities.lock().clone());
         }
-        let exe = which::which(command).map_err(|_| format!("language server not found on PATH: {command}"))?;
+        let exe = find_server(command).ok_or_else(|| format!("language server not found: {command} (not on PATH or in {})", servers_dir().display()))?;
         let mut cmd = Command::new(exe);
         cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(r) = root {
@@ -249,15 +258,21 @@ impl Lsp {
             next: AtomicI64::new(1),
             pending: Mutex::new(HashMap::new()),
             capabilities: Mutex::new(Value::Null),
+            stderr_tail: Mutex::new(Vec::new()),
         });
         {
             let (app, server) = (app.clone(), server.clone());
             std::thread::spawn(move || read_loop(app, server, stdout));
         }
         if let Some(err) = stderr {
-            let (app, lang) = (app.clone(), language.to_string());
+            let (app, lang, server) = (app.clone(), language.to_string(), server.clone());
             std::thread::spawn(move || {
                 for line in BufReader::new(err).lines().map_while(Result::ok) {
+                    {
+                        let mut t = server.stderr_tail.lock();
+                        t.push(line.trim().to_string());
+                        if t.len() > 3 { t.remove(0); }
+                    }
                     let _ = app.emit("lsp://log", json!({"language": lang, "line": line}));
                 }
             });
@@ -315,4 +330,19 @@ mod tests {
         assert_eq!(uri_to_path(&u), p);
         assert_eq!(uri_to_path("file:///c%3A/x/y.rs"), "C:/x/y.rs");
     }
+}
+
+/// language servers installed from the settings page live here (npm --prefix)
+pub fn servers_dir() -> std::path::PathBuf {
+    dirs::home_dir().unwrap_or_default().join(".glyph").join("servers")
+}
+
+/// PATH first, then ~/.glyph/servers/node_modules/.bin
+pub fn find_server(command: &str) -> Option<std::path::PathBuf> {
+    if let Ok(p) = which::which(command) {
+        return Some(p);
+    }
+    let bin = servers_dir().join("node_modules").join(".bin");
+    let cwd = std::env::current_dir().ok()?;
+    which::which_in(command, Some(bin), cwd).ok()
 }

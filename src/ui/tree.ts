@@ -3,6 +3,7 @@ import { invoke } from "../ipc";
 import { basename, bus, dirname, esc, run, state } from "../core";
 import { openMenu, prompt, ask, toast } from "./overlays";
 import { dropFileCache } from "./palette-deps";
+import { iconFor } from "../icons";
 
 type Entry = { name: string; path: string; dir: boolean };
 const children = new Map<string, Entry[]>();
@@ -10,8 +11,7 @@ const expanded = new Set<string>();
 let host: HTMLElement;
 let renaming: string | null = null;
 
-const ICONS: Record<string, string> = { rs: "◆", ts: "▲", tsx: "▲", js: "▲", jsx: "▲", json: "{", md: "¶", css: "#", html: "<", py: "λ", go: "◇", toml: "≡", yaml: "≡", yml: "≡", lock: "■", sh: "$", ps1: "$" };
-const icon = (e: Entry) => (e.dir ? (expanded.has(e.path) ? "▾" : "▸") : ICONS[e.name.split(".").pop()!.toLowerCase()] ?? "·");
+const icon = (e: Entry) => iconFor(e.name, e.dir, expanded.has(e.path));
 
 async function load(path: string) {
   try { children.set(path, await invoke<Entry[]>("list_dir", { path })); }
@@ -27,6 +27,7 @@ export async function mountTree(el: HTMLElement) {
   bus.on("active", render);
   bus.on("dirty", render);
   bus.on("docs", render);
+  bus.on("icons", render);
   await refresh();
 }
 
@@ -52,7 +53,7 @@ function rows(path: string, depth: number, out: string[]) {
     const name = renaming === e.path
       ? `<input class="tree__rename" value="${esc(e.name)}" spellcheck="false">`
       : `<span class="tree__name">${esc(e.name)}</span>`;
-    out.push(`<div class="${cls}" style="--d:${depth}" data-path="${esc(e.path)}" data-dir="${e.dir ? 1 : 0}" title="${esc(e.path)}"><span class="tree__ic">${icon(e)}</span>${name}</div>`);
+    out.push(`<div class="${cls}" style="--d:${depth}" data-path="${esc(e.path)}" data-dir="${e.dir ? 1 : 0}" title="${esc(e.path)}">${e.dir ? `<span class="tree__tw">${expanded.has(e.path) ? "▾" : "▸"}</span>` : `<span class="tree__tw"></span>`}<span class="tree__ic">${icon(e)}</span>${name}</div>`);
     if (e.dir && expanded.has(e.path)) rows(e.path, depth + 1, out);
   }
 }
@@ -65,7 +66,7 @@ export function render() {
   }
   const out: string[] = [];
   rows(state.root, 0, out);
-  host.innerHTML = `<div class="tree"><div class="tree__root" data-path="${esc(state.root)}" data-dir="1"><span class="mo-a">~</span><b>${esc(basename(state.root))}</b></div>${out.join("")}</div>`;
+  host.innerHTML = `<div class="tree"><div class="tree__root" data-path="${esc(state.root)}" data-dir="1"><span class="tree__ic">${iconFor(basename(state.root), true, true, true)}</span><b>${esc(basename(state.root))}</b></div>${out.join("")}</div>`;
   const input = host.querySelector<HTMLInputElement>(".tree__rename");
   if (input) {
     input.focus();

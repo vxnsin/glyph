@@ -95,19 +95,18 @@ const DEFAULT_SETTINGS = `// glyph settings. same keys as vscode where it makes 
 // extensions read their own keys from here too, e.g. "sortLines.filterBlankLines": true
 {
   "workbench.colorTheme": "glyph crimson",
+  "workbench.iconTheme": "material-icon-theme",
+  "editor.wordBasedSuggestions": true,
+  // discord rich presence: create an application on discord.com/developers and paste its id
+  "discord.enabled": false,
+  "discord.clientId": "",
   "editor.fontSize": 13,
   "editor.tabSize": 4,
   "editor.wordWrap": "off",
   "workbench.asciiBackground": true,
-  "terminal.integrated.shell": "",
-  // language servers: started when a file of that language opens, if the command is on PATH
-  "lsp.servers": {
-    "rust": { "command": "rust-analyzer", "args": [] },
-    "typescript": { "command": "typescript-language-server", "args": ["--stdio"] },
-    "javascript": { "command": "typescript-language-server", "args": ["--stdio"] },
-    "python": { "command": "pylsp", "args": [] },
-    "go": { "command": "gopls", "args": [] }
-  }
+  "terminal.integrated.shell": ""
+  // language servers. glyph knows the usual ones (see the settings page); add or override here:
+  // "lsp.servers": { "zig": { "command": "zls", "args": [] } }
 }
 `;
 export const settings = {
