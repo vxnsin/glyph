@@ -85,14 +85,16 @@ button{font:inherit;color:inherit}
 .cm-gutters{background:transparent!important;border-right:1px solid var(--mo-g2)!important;color:var(--mo-dim)!important}
 .cm-lineNumbers .cm-gutterElement{padding:0 10px 0 14px!important;min-width:44px}
 .cm-activeLineGutter{background:transparent!important;color:var(--mo-accent)!important}
-.cm-activeLine{background:color-mix(in srgb,var(--mo-fg) 3.5%,transparent)!important}
+.cm-activeLine{background:var(--mo-line-hl,color-mix(in srgb,var(--mo-fg) 3.5%,transparent))!important}
 /* block cursor that blinks in steps, like the site's prompt */
 .cm-cursor,.cm-dropCursor{border-left:.62em solid var(--mo-accent)!important;opacity:.85;margin-left:0!important}
 .cm-cursorLayer{animation:glyph-blink 1.06s steps(1) infinite!important}
 @keyframes glyph-blink{50%{opacity:0}}
-.cm-selectionBackground{background:var(--mo-accent-deep)!important}
-.cm-focused .cm-selectionBackground{background:color-mix(in srgb,var(--mo-accent) 30%,var(--mo-bg))!important}
-.cm-selectionMatch{background:var(--mo-g2)!important;outline:1px solid var(--mo-border)}
+.cm-selectionBackground{background:var(--mo-sel,rgba(255,255,255,.1))!important;opacity:.8}
+.cm-focused .cm-selectionBackground{background:var(--mo-sel,rgba(255,255,255,.14))!important;opacity:1}
+/* selected tokens keep their colours; the selection itself is the layer behind the text */
+.cm-editor ::selection,.cm-editor *::selection{color:currentColor!important;background:transparent!important}
+.cm-selectionMatch{background:var(--mo-sel-match)!important;border-bottom:1px solid color-mix(in srgb,var(--mo-accent) 55%,transparent)}
 .cm-matchingBracket{background:none!important;outline:1px solid var(--mo-accent);color:var(--mo-strong)!important}
 .cm-searchMatch{background:var(--mo-accent-deep)!important;outline:1px solid var(--mo-accent-dim)}
 .cm-searchMatch-selected{background:var(--mo-accent-dim)!important}

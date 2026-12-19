@@ -52,8 +52,14 @@ export const CATALOG: Record<string, ServerConf> = {
   swift: { command: "sourcekit-lsp", via: "comes with the swift toolchain", name: "Swift" },
   nix: { command: "nil", via: "nil on PATH", name: "Nix" },
 };
-export const serverConf = (language: string): ServerConf | undefined =>
-  settings.get<Record<string, ServerConf>>("lsp.servers", {})[language] ?? CATALOG[language];
+/** settings win, but an entry that names the same command as the catalog keeps its install info */
+export const serverConf = (language: string): ServerConf | undefined => {
+  const user = settings.get<Record<string, ServerConf>>("lsp.servers", {})[language];
+  const cat = CATALOG[language];
+  // glyph 0.1's settings template wrote pylsp for python; treat that untouched default as unset
+  if (!user || (language === "python" && user.command === "pylsp" && !user.args?.length)) return cat;
+  return user.command === cat?.command ? { ...cat, ...user, args: user.args?.length ? user.args : cat.args } : user;
+};
 
 const nagged = new Set<string>();
 /** one row per distinct server, for the settings page */

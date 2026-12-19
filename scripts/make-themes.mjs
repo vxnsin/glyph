@@ -1,0 +1,103 @@
+// writes extensions/glyph-theme/themes/*.json from one token map and three palettes,
+// so crimson, phosphor and paper colour the same things. run: node scripts/make-themes.mjs
+import { writeFileSync } from "node:fs";
+
+const P = {
+  crimson: {
+    name: "glyph crimson", type: "dark",
+    bg: "#000000", fg: "#d8d8d8", strong: "#ffffff", accent: "#ff2a2a", onAccent: "#000000",
+    line: "#3a3a3a", sel: "#ffffff1c", selMatch: "#ff2a2a26", lineHl: "#ffffff08",
+    comment: "#5f6670", keyword: "#ff3b3b", storage: "#ff6b6b", operator: "#ff8a80", punct: "#7d7d7d",
+    string: "#f2b6a0", escape: "#5ee6c0", number: "#ffb86c", constant: "#ffb86c",
+    func: "#7cc4ff", method: "#8fd0ff", builtin: "#5fd7ef", type: "#f3cf7a", klass: "#f3cf7a",
+    variable: "#e4e4e4", param: "#ffb3b3", property: "#c9a8ff", self: "#ff6b6b",
+    tag: "#ff4d4d", attr: "#ffb86c", macro: "#ff7ac6", namespace: "#bfbfbf", lifetime: "#ff9e64",
+    heading: "#ff3b3b", link: "#7cc4ff", green: "#3ddc84", yellow: "#ffb347", blue: "#7cc4ff", magenta: "#ff7ac6", cyan: "#5fd7ef",
+  },
+  phosphor: {
+    name: "glyph phosphor", type: "dark",
+    bg: "#010a04", fg: "#b9f5c6", strong: "#e6ffec", accent: "#39ff6a", onAccent: "#001a07",
+    line: "#1e4a2a", sel: "#39ff6a24", selMatch: "#39ff6a18", lineHl: "#39ff6a0a",
+    comment: "#3f7a4e", keyword: "#39ff6a", storage: "#6dff93", operator: "#8affaa", punct: "#4f8f60",
+    string: "#d6f59a", escape: "#ffe066", number: "#ffb000", constant: "#ffb000",
+    func: "#7dffd8", method: "#95ffe0", builtin: "#5ef2ff", type: "#ffe066", klass: "#ffe066",
+    variable: "#c4f7d0", param: "#e0ffb0", property: "#9ef0ff", self: "#6dff93",
+    tag: "#39ff6a", attr: "#ffb000", macro: "#ff9df0", namespace: "#a6dcb3", lifetime: "#ffb000",
+    heading: "#39ff6a", link: "#7dffd8", green: "#39ff6a", yellow: "#ffe066", blue: "#5ef2ff", magenta: "#ff9df0", cyan: "#7dffd8",
+  },
+  paper: {
+    name: "glyph paper", type: "light",
+    bg: "#f6f3ee", fg: "#1e1e1e", strong: "#000000", accent: "#d11a1a", onAccent: "#ffffff",
+    line: "#cfc8bd", sel: "#1e1e1e1c", selMatch: "#d11a1a1f", lineHl: "#0000000a",
+    comment: "#8c8a85", keyword: "#c4161c", storage: "#b3262b", operator: "#9a3a3a", punct: "#6e6b66",
+    string: "#2f7d32", escape: "#0b7a75", number: "#b35900", constant: "#b35900",
+    func: "#0b5cad", method: "#1a6bbd", builtin: "#00799c", type: "#8a5a00", klass: "#8a5a00",
+    variable: "#1e1e1e", param: "#9c2a2a", property: "#6b3fa0", self: "#c4161c",
+    tag: "#c4161c", attr: "#b35900", macro: "#a3207a", namespace: "#4a4a4a", lifetime: "#b35900",
+    heading: "#c4161c", link: "#0b5cad", green: "#2f7d32", yellow: "#a36b00", blue: "#0b5cad", magenta: "#a3207a", cyan: "#00799c",
+  },
+};
+
+const tok = (c) => [
+  [["comment", "punctuation.definition.comment", "comment.block.documentation"], { foreground: c.comment, fontStyle: "italic" }],
+  [["keyword", "keyword.control", "keyword.other", "keyword.operator.new", "keyword.operator.expression", "keyword.operator.logical.python", "keyword.operator.wordlike"], { foreground: c.keyword }],
+  [["storage", "storage.type", "storage.modifier", "keyword.declaration", "keyword.other.fn", "keyword.other.let"], { foreground: c.storage }],
+  [["keyword.operator", "punctuation.separator.key-value", "keyword.operator.assignment", "keyword.operator.arrow"], { foreground: c.operator }],
+  [["punctuation", "meta.brace", "punctuation.definition.tag", "punctuation.terminator", "punctuation.separator", "meta.delimiter"], { foreground: c.punct }],
+  [["string", "string.quoted", "markup.inline.raw", "string.template", "punctuation.definition.string"], { foreground: c.string }],
+  [["constant.character.escape", "string.regexp", "constant.other.placeholder", "punctuation.definition.template-expression", "punctuation.section.embedded"], { foreground: c.escape }],
+  [["constant.numeric", "constant.language", "constant.language.boolean", "support.constant", "constant.other.color", "keyword.other.unit"], { foreground: c.number }],
+  [["constant.other", "variable.other.constant", "variable.other.enummember", "entity.name.constant"], { foreground: c.constant }],
+  [["entity.name.function", "meta.function-call entity.name.function", "support.function.any-method", "entity.name.function.member"], { foreground: c.func }],
+  [["meta.method-call entity.name.function", "entity.name.method", "variable.function", "meta.function-call.generic"], { foreground: c.method }],
+  [["support.function", "support.function.builtin", "support.function.console", "entity.name.function.builtin"], { foreground: c.builtin }],
+  [["entity.name.type", "support.type", "entity.name.type.alias", "entity.name.type.interface", "entity.name.type.enum", "storage.type.primitive", "support.type.primitive", "entity.name.type.primitive", "storage.type.numeric", "storage.type.built-in"], { foreground: c.type }],
+  [["entity.name.class", "support.class", "entity.other.inherited-class", "entity.name.type.class", "entity.name.struct", "entity.name.type.struct"], { foreground: c.klass, fontStyle: "bold" }],
+  [["variable", "variable.other", "variable.other.readwrite", "meta.definition.variable entity.name"], { foreground: c.variable }],
+  [["variable.parameter", "meta.parameter", "entity.name.variable.parameter"], { foreground: c.param, fontStyle: "italic" }],
+  [["variable.other.property", "variable.other.object.property", "support.variable.property", "meta.object-literal.key", "support.type.property-name", "entity.name.field", "variable.other.member", "meta.field.declaration entity.name"], { foreground: c.property }],
+  [["support.type.property-name.json", "support.type.property-name.toml", "entity.name.tag.yaml", "keyword.other.definition.ini"], { foreground: c.property }],
+  [["variable.language", "variable.language.this", "variable.language.self", "keyword.other.self"], { foreground: c.self, fontStyle: "italic" }],
+  [["entity.name.tag", "meta.tag.sgml", "entity.name.tag.html", "entity.name.selector", "entity.other.attribute-name.class.css", "entity.other.attribute-name.id.css"], { foreground: c.tag }],
+  [["entity.other.attribute-name", "support.type.property-name.css", "meta.property-name.css"], { foreground: c.attr }],
+  [["support.constant.property-value.css", "meta.property-value.css"], { foreground: c.string }],
+  [["entity.name.function.macro", "support.function.macro", "meta.preprocessor", "keyword.control.directive", "meta.decorator", "punctuation.decorator", "entity.name.function.decorator", "meta.attribute.rust", "punctuation.definition.attribute"], { foreground: c.macro }],
+  [["entity.name.namespace", "entity.name.type.module", "entity.name.module", "support.other.namespace", "meta.import variable.other"], { foreground: c.namespace }],
+  [["storage.modifier.lifetime", "entity.name.type.lifetime", "punctuation.definition.lifetime"], { foreground: c.lifetime, fontStyle: "italic" }],
+  [["markup.heading", "entity.name.section", "markup.heading punctuation.definition.heading"], { foreground: c.heading, fontStyle: "bold" }],
+  [["markup.bold"], { fontStyle: "bold", foreground: c.strong }],
+  [["markup.italic"], { fontStyle: "italic" }],
+  [["markup.underline.link", "string.other.link", "markup.link"], { foreground: c.link, fontStyle: "underline" }],
+  [["markup.quote"], { foreground: c.comment, fontStyle: "italic" }],
+  [["markup.list punctuation.definition.list.begin", "beginning.punctuation.definition.list"], { foreground: c.accent }],
+  [["markup.inserted", "meta.diff.header.to-file"], { foreground: c.green }],
+  [["markup.deleted", "meta.diff.header.from-file"], { foreground: c.accent }],
+  [["markup.changed"], { foreground: c.yellow }],
+  [["invalid", "invalid.illegal"], { foreground: c.accent, fontStyle: "underline" }],
+];
+
+for (const [file, c] of Object.entries(P)) {
+  const theme = {
+    name: c.name, type: c.type,
+    colors: {
+      "editor.background": c.bg, "editor.foreground": c.fg,
+      "glyph.accent": c.accent, "glyph.onAccent": c.onAccent, "glyph.strong": c.strong,
+      "focusBorder": c.accent,
+      "editorCursor.foreground": c.accent,
+      "editorLineNumber.foreground": c.line, "editorLineNumber.activeForeground": c.accent,
+      "editor.selectionBackground": c.sel, "editor.selectionHighlightBackground": c.selMatch,
+      "editor.lineHighlightBackground": c.lineHl,
+      "editorError.foreground": c.accent, "editorWarning.foreground": c.yellow,
+      "terminal.selectionBackground": c.sel,
+      "terminal.ansiRed": c.accent, "terminal.ansiGreen": c.green, "terminal.ansiYellow": c.yellow,
+      "terminal.ansiBlue": c.blue, "terminal.ansiMagenta": c.magenta, "terminal.ansiCyan": c.cyan,
+      "sideBar.background": c.bg, "activityBar.background": c.bg, "statusBar.background": c.bg,
+      "titleBar.activeBackground": c.bg, "panel.background": c.bg, "tab.activeBackground": c.bg,
+      "button.background": c.accent, "button.foreground": c.onAccent,
+    },
+    semanticHighlighting: true,
+    tokenColors: tok(c).map(([scope, settings]) => ({ scope, settings })),
+  };
+  writeFileSync(new URL(`../extensions/glyph-theme/themes/${file}.json`, import.meta.url), JSON.stringify(theme, null, 2) + "\n");
+  console.log("wrote", file);
+}

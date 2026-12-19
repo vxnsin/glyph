@@ -52,6 +52,11 @@ export async function applyTheme(label: string) {
   root.setProperty("--mo-strong", c["glyph.strong"] ?? `color-mix(in srgb, ${fg} 55%, ${light ? "#000" : "#fff"})`);
   root.setProperty("--mo-accent", opaque(accent)!);
   root.setProperty("--mo-on-accent", c["glyph.onAccent"] ?? (light ? "#fff" : bg));
+  // selection: the theme's own colour (vscode themes always define one), else a soft wash of the text colour
+  const setOr = (v: string, val: string | undefined, fb: string) => root.setProperty(v, val ?? fb);
+  setOr("--mo-sel", c["editor.selectionBackground"], `color-mix(in srgb, ${fg} 16%, transparent)`);
+  setOr("--mo-sel-match", c["editor.selectionHighlightBackground"] ?? c["editor.findMatchHighlightBackground"], `color-mix(in srgb, ${fg} 9%, transparent)`);
+  setOr("--mo-line-hl", c["editor.lineHighlightBackground"], `color-mix(in srgb, ${fg} 4%, transparent)`);
   if (c["editorError.foreground"]) root.setProperty("--mo-err", opaque(c["editorError.foreground"])!); else root.removeProperty("--mo-err");
   if (c["editorWarning.foreground"]) root.setProperty("--mo-warn", opaque(c["editorWarning.foreground"])!); else root.removeProperty("--mo-warn");
   document.documentElement.dataset.themeType = loaded.type;
@@ -74,7 +79,7 @@ export function terminalTheme() {
     foreground: v("--mo-fg"),
     cursor: v("--mo-accent"),
     cursorAccent: v("--mo-bg"),
-    selectionBackground: "rgba(255,42,42,0.3)",
+    selectionBackground: /^(#|rgb)/.test(v("--mo-sel")) ? v("--mo-sel") : "rgba(128,128,128,0.3)",
     black: pick("terminal.ansiBlack", "#1a1a1a"), red: pick("terminal.ansiRed", "#ff2a2a"), green: pick("terminal.ansiGreen", "#3ddc84"),
     yellow: pick("terminal.ansiYellow", "#ffb347"), blue: pick("terminal.ansiBlue", "#6aa9ff"), magenta: pick("terminal.ansiMagenta", "#d77bff"),
     cyan: pick("terminal.ansiCyan", "#4cc9ff"), white: pick("terminal.ansiWhite", "#d0d0d0"),
