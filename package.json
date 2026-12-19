@@ -26,6 +26,7 @@
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",
     "jsonc-parser": "^3.3.1",
+    "marked": "^15.0.12",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.1.0"
   },

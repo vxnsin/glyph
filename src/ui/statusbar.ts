@@ -41,6 +41,7 @@ function extItem(p: any) {
 function render() {
   const d = state.docs.get(state.active);
   const c = cursorInfo();
+  if (c) bus.emit("cursor", c.line);
   const { err, warn } = counts();
   const items = [...statusItems.values()].filter(i => i.visible).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
   const left = items.filter(i => i.alignment !== 2), right = items.filter(i => i.alignment === 2);

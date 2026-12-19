@@ -84,6 +84,11 @@ pub fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
 }
 
+#[tauri::command]
+pub fn is_dir(path: String) -> bool {
+    Path::new(&path).is_dir()
+}
+
 /// walks a folder and returns relative file paths, for "go to file" in the palette.
 /// stops at `limit` so a huge folder can't freeze the ui.
 #[tauri::command]

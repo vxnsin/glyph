@@ -1,157 +1,176 @@
-// full-width pages behind the top tabs: the open vsx marketplace and the settings form.
-import { bus, esc, run, settings } from "../core";
+// the settings page behind the top "settings" tab: glyph's own options, discord presence with a
+// live preview, language servers, and one section per extension built from its
+// contributes.configuration, so extension settings are edited here instead of in json.
+import { APP, bus, esc, run, settings } from "../core";
 import { contrib } from "../contrib";
-import { hostRequest, hostState } from "../exthost";
-import { installFromOpenVsx } from "./extview";
+import { invoke } from "../ipc";
 import { toast } from "./overlays";
+import { DISCORD_DEFAULTS, PLACEHOLDERS, fill, presenceNow } from "../presence";
 
-// ---------- marketplace ----------
-const OVSX = "https://open-vsx.org/api";
-let mq = "", mSort: "downloadCount" | "relevance" | "rating" = "downloadCount", mCat = "";
-let mItems: any[] | null = null, mBusy = false, mErr = "";
-const CATS = ["", "Themes", "Programming Languages", "Linters", "Formatters", "Snippets", "Debuggers", "Other"];
-
-async function searchOvsx(q: string, sort: string, category: string): Promise<any[]> {
-  const u = `${OVSX}/-/search?size=48&sortOrder=desc&sortBy=${sort}${q ? `&query=${encodeURIComponent(q)}` : ""}${category ? `&category=${encodeURIComponent(category)}` : ""}`;
-  try {
-    const r = await fetch(u);
-    if (!r.ok) throw new Error(`open vsx answered ${r.status}`);
-    return (await r.json()).extensions ?? [];
-  } catch (e) {
-    // the webview may block the request; the extension host can always reach it
-    if (hostState === "running" && q) return hostRequest("openvsx/search", { query: q });
-    throw e;
-  }
-}
-
-async function loadMarket(el: HTMLElement) {
-  mBusy = true; mErr = ""; renderMarket(el, false);
-  try { mItems = await searchOvsx(mq, mq ? (mSort === "downloadCount" ? "relevance" : mSort) : mSort, mCat); }
-  catch (e) { mErr = String(e); mItems = []; }
-  mBusy = false; renderMarket(el, false);
-}
-
-function card(x: any) {
-  const id = `${x.namespace}.${x.name}`.toLowerCase();
-  const have = contrib.exts.some(e => e.id === id);
-  const icon = x.files?.icon ? `<img src="${esc(x.files.icon)}" alt="" loading="lazy">` : `<span>${esc((x.displayName ?? x.name)[0] ?? "?")}</span>`;
-  return `<div class="mk">
-    <div class="mk__ic">${icon}</div>
-    <div class="mk__b">
-      <div class="mk__t">${esc(x.displayName ?? x.name)}</div>
-      <div class="mk__id">${esc(x.namespace)} · ${esc(x.version ?? "")} · ${Number(x.downloadCount ?? x.downloads ?? 0).toLocaleString("en")} ↓${x.averageRating ? ` · ★ ${Number(x.averageRating).toFixed(1)}` : ""}</div>
-      <div class="mk__d">${esc(x.description ?? "")}</div>
-    </div>
-    <button class="mo-btn mo-btn--sm ${have ? "mo-btn--ghost" : "mo-btn--primary"} mk__go" data-ns="${esc(x.namespace)}" data-n="${esc(x.name)}" ${have ? "disabled" : ""}>${have ? "installed" : "install"}</button>
-  </div>`;
-}
-
-export function renderMarket(el: HTMLElement, fetchIfEmpty = true) {
-  if (fetchIfEmpty && mItems === null && !mBusy) { void loadMarket(el); return; }
-  const focused = document.activeElement?.classList.contains("mk-q");
-  el.innerHTML = `<div class="pg">
-    <div class="mo-box pg__box">
-      <div class="mo-tb"><span class="mo-tb__dot"></span><span class="mo-tb__dot"></span><span class="mo-tb__dot"></span><span class="mo-tb__t">~/extensions · open-vsx.org</span></div>
-      <div class="pg__in">
-        <div class="mk-bar">
-          <span class="mo-a">›</span><input class="mo-input mk-q" placeholder="search extensions… ↵" value="${esc(mq)}" spellcheck="false">
-          <select class="mo-input mk-sort">${[["downloadCount", "most downloaded"], ["rating", "best rated"], ["relevance", "relevance"]].map(([v, l]) => `<option value="${v}" ${v === mSort ? "selected" : ""}>${l}</option>`).join("")}</select>
-          <button class="mo-btn mo-btn--sm" data-mk="vsix">install .vsix</button>
-        </div>
-        <div class="mk-cats">${CATS.map(c => `<button class="mo-chip ${c === mCat ? "mo-chip--accent" : "mo-chip--dim"}" data-mcat="${esc(c)}">${esc(c || "all")}</button>`).join("")}</div>
-        ${mBusy ? `<div class="pg__hd">loading<span class="mo-cur">█</span></div>` : ""}
-        ${mErr ? `<div class="pg__hd mo-a">${esc(mErr)}</div>` : ""}
-        <div class="mk-grid">${(mItems ?? []).map(card).join("")}</div>
-        ${mItems && !mItems.length && !mBusy && !mErr ? `<div class="pg__hd">nothing found</div>` : ""}
-        <p class="pg__note">installed extensions and what each one does are in the left bar (≡ icon). extensions run in a node host with part of the vs code api, see the readme for what works.</p>
-      </div>
-    </div>
-  </div>`;
-  const q = el.querySelector<HTMLInputElement>(".mk-q")!;
-  q.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") { mq = q.value.trim(); void loadMarket(el); } };
-  if (focused) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
-  el.querySelector<HTMLSelectElement>(".mk-sort")!.onchange = e => { mSort = (e.target as HTMLSelectElement).value as any; void loadMarket(el); };
-  el.onclick = async e => {
-    const t = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
-    if (!t) return;
-    if (t.dataset.mcat !== undefined) { mCat = t.dataset.mcat; void loadMarket(el); }
-    else if (t.dataset.mk === "vsix") void run("workbench.extensions.action.installVSIX");
-    else if (t.dataset.ns) {
-      if (hostState !== "running") return toast("downloads go through the extension host, which is not running", "err");
-      t.disabled = true; t.textContent = "…";
-      await installFromOpenVsx(t.dataset.ns, t.dataset.n!);
-      renderMarket(el, false);
-    }
-  };
-}
-
-// ---------- settings ----------
 type Field = { key: string; label: string; hint?: string } & (
   | { kind: "select"; options: () => { v: string; l: string }[]; def: string }
-  | { kind: "number"; def: number; min: number; max: number }
+  | { kind: "number"; def: number; min?: number; max?: number }
   | { kind: "bool"; def: boolean }
   | { kind: "text"; def: string; placeholder?: string }
+  | { kind: "json"; def: unknown }
 );
-const SECTIONS: { title: string; fields: Field[] }[] = [
-  { title: "look", fields: [
+type Section = { id: string; title: string; sub?: string; fields: Field[]; extra?: () => string };
+
+const D = DISCORD_DEFAULTS;
+const BASE: Section[] = [
+  { id: "look", title: "look", fields: [
     { key: "workbench.colorTheme", label: "color theme", kind: "select", def: "glyph crimson", options: () => contrib.themes.map(t => ({ v: t.label, l: `${t.label}  ·  ${t.ext}` })) },
     { key: "workbench.iconTheme", label: "file icons", kind: "select", def: "material-icon-theme", options: () => [...contrib.iconThemes.map(t => ({ v: t.id, l: `${t.label}  ·  ${t.ext}` })), { v: "glyph", l: "glyph (plain characters)" }] },
-    { key: "workbench.asciiBackground", label: "ascii background on the start page", kind: "bool", def: true },
+    { key: "workbench.asciiBackground", label: "ascii background on the start screen", kind: "bool", def: true },
   ] },
-  { title: "editor", fields: [
+  { id: "editor", title: "editor", fields: [
     { key: "editor.fontSize", label: "font size", kind: "number", def: 13, min: 8, max: 32 },
     { key: "editor.tabSize", label: "tab size", kind: "number", def: 4, min: 1, max: 12 },
     { key: "editor.wordWrap", label: "word wrap", kind: "select", def: "off", options: () => [{ v: "off", l: "off" }, { v: "on", l: "on" }] },
     { key: "editor.wordBasedSuggestions", label: "suggest words from the open file", kind: "bool", def: true },
+    { key: "lsp.suggestInstall", label: "offer to install missing language servers", kind: "bool", def: true },
   ] },
-  { title: "terminal", fields: [
+  { id: "terminal", title: "terminal", fields: [
     { key: "terminal.integrated.shell", label: "shell", kind: "text", def: "", placeholder: "pwsh / powershell.exe / bash …", hint: "empty picks pwsh, then powershell" },
   ] },
-  { title: "discord", fields: [
-    { key: "discord.enabled", label: "show what you edit on discord", kind: "bool", def: false },
-    { key: "discord.clientId", label: "application id", kind: "text", def: "", placeholder: "from discord.com/developers", hint: "create an application named glyph there and paste its id" },
-    { key: "discord.showFileName", label: "include the file name", kind: "bool", def: true },
+  { id: "system", title: "windows", sub: "explorer menu", extra: shellRow, fields: [] },
+  { id: "discord", title: "discord", sub: "rich presence", extra: discordPreview, fields: [
+    { key: "discord.enabled", label: "show what you're doing on discord", kind: "bool", def: D["discord.enabled"] },
+    { key: "discord.clientId", label: "application id", kind: "text", def: "", placeholder: "123456789012345678", hint: "discord.com/developers → new application → copy the application id. upload art named \"glyph\" (and language ids like \"rust\") under rich presence → art assets" },
+    { key: "discord.details", label: "first line", kind: "text", def: D["discord.details"] },
+    { key: "discord.state", label: "second line", kind: "text", def: D["discord.state"] },
+    { key: "discord.idleDetails", label: "first line, no file open", kind: "text", def: D["discord.idleDetails"] },
+    { key: "discord.idleState", label: "second line, no file open", kind: "text", def: D["discord.idleState"] },
+    { key: "discord.largeImage", label: "big image (asset name)", kind: "text", def: D["discord.largeImage"] },
+    { key: "discord.largeText", label: "big image tooltip", kind: "text", def: D["discord.largeText"] },
+    { key: "discord.showLanguageIcon", label: "small language icon", kind: "bool", def: D["discord.showLanguageIcon"] },
+    { key: "discord.showElapsed", label: "show elapsed time", kind: "bool", def: D["discord.showElapsed"] },
+    { key: "discord.resetElapsedPerFile", label: "restart the timer for each file", kind: "bool", def: D["discord.resetElapsedPerFile"] },
+    { key: "discord.hideProject", label: "hide the project name", kind: "bool", def: D["discord.hideProject"] },
+    { key: "discord.buttonLabel", label: "button text", kind: "text", def: "", placeholder: "view on github" },
+    { key: "discord.buttonUrl", label: "button link", kind: "text", def: "", placeholder: "https://github.com/you/repo", hint: "https only. leave empty for no button" },
   ] },
 ];
+
+/** sections for every installed extension that declares settings */
+function extSections(): Section[] {
+  const out: Section[] = [];
+  for (const e of contrib.exts) {
+    const confs = Array.isArray(e.manifest.contributes?.configuration) ? e.manifest.contributes.configuration : e.manifest.contributes?.configuration ? [e.manifest.contributes.configuration] : [];
+    const fields: Field[] = [];
+    for (const c of confs) for (const [key, p] of Object.entries<any>(c.properties ?? {})) {
+      if (p.deprecationMessage || p.markdownDeprecationMessage) continue;
+      const label = key.split(".").slice(1).join(".").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() || key;
+      const hint = (p.markdownDescription ?? p.description ?? "").replace(/`#?([\w.]+)#?`/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").slice(0, 220);
+      const type = Array.isArray(p.type) ? p.type[0] : p.type;
+      if (p.enum) fields.push({ key, label, hint, kind: "select", def: p.default ?? p.enum[0], options: () => p.enum.map((v: any, i: number) => ({ v: String(v), l: String(v) + (p.enumDescriptions?.[i] ? `  ·  ${p.enumDescriptions[i]}` : "") })) });
+      else if (type === "boolean") fields.push({ key, label, hint, kind: "bool", def: !!p.default });
+      else if (type === "number" || type === "integer") fields.push({ key, label, hint, kind: "number", def: p.default ?? 0, min: p.minimum, max: p.maximum });
+      else if (type === "string") fields.push({ key, label, hint, kind: "text", def: p.default ?? "" });
+      else fields.push({ key, label, hint, kind: "json", def: p.default ?? null });
+    }
+    if (fields.length) out.push({ id: "ext:" + e.id, title: e.manifest.displayName ?? e.manifest.name, sub: e.id, fields });
+  }
+  return out.sort((a, b) => a.title.localeCompare(b.title));
+}
 
 function field(f: Field) {
   const v = settings.get<any>(f.key, f.def);
   let input = "";
-  if (f.kind === "select") input = `<select class="mo-input" data-set="${f.key}">${f.options().map(o => `<option value="${esc(o.v)}" ${o.v === v ? "selected" : ""}>${esc(o.l)}</option>`).join("")}</select>`;
-  if (f.kind === "number") input = `<input class="mo-input" type="number" min="${f.min}" max="${f.max}" value="${esc(String(v))}" data-set="${f.key}" data-num>`;
-  if (f.kind === "bool") input = `<button class="st__sw${v ? " st__sw--on" : ""}" data-set="${f.key}" data-bool aria-pressed="${!!v}">${v ? "[x] on" : "[ ] off"}</button>`;
-  if (f.kind === "text") input = `<input class="mo-input" value="${esc(String(v))}" placeholder="${esc(f.placeholder ?? "")}" data-set="${f.key}" spellcheck="false">`;
-  return `<label class="st__row"><span class="st__l">${esc(f.label)}<span class="st__k">${esc(f.key)}</span>${f.hint ? `<span class="st__h">${esc(f.hint)}</span>` : ""}</span>${input}</label>`;
+  if (f.kind === "select") {
+    const opts = f.options();
+    if (!opts.some(o => o.v === String(v))) opts.unshift({ v: String(v), l: String(v) });
+    input = `<select class="mo-input" data-set="${esc(f.key)}">${opts.map(o => `<option value="${esc(o.v)}" ${o.v === String(v) ? "selected" : ""}>${esc(o.l)}</option>`).join("")}</select>`;
+  }
+  if (f.kind === "number") input = `<input class="mo-input" type="number" ${f.min != null ? `min="${f.min}"` : ""} ${f.max != null ? `max="${f.max}"` : ""} value="${esc(String(v))}" data-set="${esc(f.key)}" data-num>`;
+  if (f.kind === "bool") input = `<button class="st__sw${v ? " st__sw--on" : ""}" data-set="${esc(f.key)}" data-bool aria-pressed="${!!v}">${v ? "[x] on" : "[ ] off"}</button>`;
+  if (f.kind === "text") input = `<input class="mo-input" value="${esc(String(v ?? ""))}" placeholder="${esc((f as any).placeholder ?? "")}" data-set="${esc(f.key)}" spellcheck="false">`;
+  if (f.kind === "json") input = `<textarea class="mo-input st__json" data-set="${esc(f.key)}" data-json spellcheck="false" rows="${Math.min(6, JSON.stringify(v, null, 1)?.split("\n").length ?? 1)}">${esc(JSON.stringify(v, null, 1) ?? "")}</textarea>`;
+  const changed = JSON.stringify(v) !== JSON.stringify(f.def);
+  return `<label class="st__row" data-search="${esc((f.label + " " + f.key + " " + (f.hint ?? "")).toLowerCase())}"><span class="st__l">${esc(f.label)}${changed ? `<i class="st__mod" title="changed">●</i>` : ""}<span class="st__k">${esc(f.key)}</span>${f.hint ? `<span class="st__h">${esc(f.hint)}</span>` : ""}</span>${input}</label>`;
 }
 
+// ---------- explorer integration ----------
+let shellOn: boolean | null = null;
+function shellRow() {
+  if (shellOn === null) invoke<boolean>("shell_integration_state").then(v => { shellOn = v; const b = document.querySelector<HTMLElement>(".page--on [data-shell]"); if (b) b.outerHTML = shellBtn(); }).catch(() => {});
+  return `<label class="st__row" data-search="windows explorer context menu right click open with glyph"><span class="st__l">"open with glyph" in the explorer right-click menu<span class="st__h">for files, folders and the empty space in a folder. the installer sets this up too. to make glyph the default for a file type: right-click a file → open with → choose another app → glyph → always.</span></span>${shellBtn()}</label>`;
+}
+const shellBtn = () => `<button class="st__sw${shellOn ? " st__sw--on" : ""}" data-shell>${shellOn === null ? "…" : shellOn ? "[x] on" : "[ ] off"}</button>`;
+
+// ---------- discord preview ----------
+function discordPreview() {
+  return `<div class="dc" aria-label="preview">${discordCard()}</div>
+    <div class="st__h dc__ph">placeholders: ${PLACEHOLDERS.map(([k, d]) => `<code title="${esc(d)}">${esc(k)}</code>`).join(" ")}</div>`;
+}
+let dcStatus = "";
+bus.on("discord", (s: { ok: boolean; error?: string }) => { dcStatus = s.ok ? "connected" : s.error ?? ""; refreshPreview(); });
+function discordCard() {
+  const p = presenceNow();
+  const elapsed = p.start ? Math.max(0, Math.floor(Date.now() / 1000) - p.start) : null;
+  const mm = elapsed != null ? `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}` : "";
+  const on = settings.get("discord.enabled", false);
+  return `<div class="dc__card${on ? "" : " dc__card--off"}">
+    <div class="dc__hd">playing a game${on ? "" : " · preview (off)"}</div>
+    <div class="dc__row">
+      <div class="dc__art">${p.large_image ? `<div class="dc__big" title="${esc(p.large_text ?? "")}">g<span>_</span></div>` : ""}${p.small_image ? `<div class="dc__small" title="${esc(p.small_text ?? "")}">${esc((p.small_text ?? "?").slice(0, 2).toLowerCase())}</div>` : ""}</div>
+      <div class="dc__txt"><b>${esc(APP.name)}</b><div>${esc(p.details)}</div>${p.state ? `<div>${esc(p.state)}</div>` : ""}${mm ? `<div class="dc__time">${mm} elapsed</div>` : ""}</div>
+    </div>
+    ${p.buttons.map(b => `<div class="dc__btn">${esc(b.label)}</div>`).join("")}
+    ${dcStatus ? `<div class="dc__st">${esc(dcStatus)}</div>` : ""}
+  </div>`;
+}
+function refreshPreview() {
+  const el = document.querySelector<HTMLElement>(".page--on .dc");
+  if (el) el.innerHTML = discordCard();
+}
+setInterval(refreshPreview, 1000);
+
+// ---------- language servers ----------
 let lspStatus: { lang: string; label: string; cmd: string; found: boolean; install?: string; via?: string }[] | null = null;
 export function setLspStatus(s: typeof lspStatus) {
   lspStatus = s;
   const el = document.querySelector<HTMLElement>(".page--on[data-page=settings] .st__lsp");
   if (el) el.innerHTML = lspRows();
 }
-const lspRows = () => lspStatus ? lspStatus.map(l => `<div class="st__lr"><span class="${l.found ? "mo-ok" : "mo-a"}">${l.found ? "●" : "○"}</span><b>${esc(l.label)}</b><code title="${esc(l.cmd)}">${esc(l.cmd)}</code>${l.found ? `<span class="st__h">ready</span>` : l.install ? `<button class="mo-btn mo-btn--sm" data-lsp="${esc(l.lang)}" title="npm install ${esc(l.install)}">install</button>` : `<span class="st__h" title="${esc(l.via ?? "")}">${esc(l.via ?? "not on PATH")}</span>`}</div>`).join("") : `<span class="st__h">checking…</span>`;
+const lspRows = () => lspStatus ? lspStatus.map(l => `<div class="st__lr" data-search="${esc((l.label + " " + l.cmd + " language server").toLowerCase())}"><span class="${l.found ? "mo-ok" : "mo-a"}">${l.found ? "●" : "○"}</span><b>${esc(l.label)}</b><code title="${esc(l.cmd)}">${esc(l.cmd)}</code>${l.found ? `<span class="st__h">ready</span>` : l.install ? `<button class="mo-btn mo-btn--sm" data-lsp="${esc(l.lang)}" title="npm install ${esc(l.install)}">install</button>` : `<span class="st__h" title="${esc(l.via ?? "")}">${esc(l.via ?? "not on PATH")}</span>`}</div>`).join("") : `<span class="st__h">checking…</span>`;
 
-export function renderSettingsPage(el: HTMLElement) {
-  el.innerHTML = `<div class="pg">
-    <div class="mo-box pg__box">
-      <div class="mo-tb"><span class="mo-tb__dot"></span><span class="mo-tb__dot"></span><span class="mo-tb__dot"></span><span class="mo-tb__t">~/settings</span></div>
-      <div class="pg__in">
-        ${SECTIONS.map(s => `<div class="pg__hd">${esc(s.title)}</div>${s.fields.map(field).join("")}`).join("")}
-        <div class="pg__hd">language servers</div>
+// ---------- page ----------
+let filter = "";
+export function renderSettingsPage(el: HTMLElement, focus?: string) {
+  const exts = extSections();
+  const sections = [...BASE, ...exts];
+  const nav = [...BASE.map(s => [s.id, s.title]), ["lsp", "language servers"], ...(exts.length ? [["-", "extensions"]] : []), ...exts.map(s => [s.id, s.title])];
+  el.innerHTML = `<div class="st">
+    <nav class="st__nav">${nav.map(([id, t]) => id === "-" ? `<div class="st__navhd">${esc(t)}</div>` : `<button data-go="${esc(id)}">${esc(t)}</button>`).join("")}</nav>
+    <div class="st__main">
+      <div class="st__top"><span class="mo-a">›</span><input class="mo-input st__q" placeholder="search settings" value="${esc(filter)}" spellcheck="false"><button class="mo-btn mo-btn--sm mo-btn--ghost" data-cmd="workbench.action.openSettingsJson">settings.json</button></div>
+      ${sections.map(s => `<section class="st__sec" id="st-${esc(s.id)}"><div class="pg__hd">${esc(s.title)}${s.sub ? ` <span class="st__k">${esc(s.sub)}</span>` : ""}</div>${s.extra ? s.extra() : ""}${s.fields.map(field).join("")}</section>`).join("")}
+      <section class="st__sec" id="st-lsp"><div class="pg__hd">language servers</div>
         <p class="st__h" style="margin:0 0 8px">completion, hover, errors and go to definition. started when you open a file of that language. npm ones install into ~/.glyph/servers.</p>
-        <div class="st__lsp">${lspRows()}</div>
-        <div class="st__end">
-          <button class="mo-btn mo-btn--sm" data-cmd="workbench.action.openSettingsJson">open settings.json</button>
-          <span class="st__h">${esc(settings.path)}</span>
-        </div>
-      </div>
+        <div class="st__lsp">${lspRows()}</div></section>
+      <p class="st__h st__path">${esc(settings.path)}</p>
+      <footer class="st__foot"><button data-url="https://vensin.dev">made with <span class="mo-a">♥</span> by vensin</button><span>glyph v${esc(APP.version)}</span></footer>
     </div>
   </div>`;
+  const main = el.querySelector<HTMLElement>(".st__main")!;
+  const q = el.querySelector<HTMLInputElement>(".st__q")!;
+  const applyFilter = () => {
+    const f = filter.toLowerCase();
+    main.querySelectorAll<HTMLElement>("[data-search]").forEach(r => (r.style.display = !f || r.dataset.search!.includes(f) ? "" : "none"));
+    main.querySelectorAll<HTMLElement>(".st__sec").forEach(s => (s.style.display = !f || s.querySelector("[data-search]:not([style*='none'])") ? "" : "none"));
+  };
+  q.oninput = () => { filter = q.value; applyFilter(); };
+  applyFilter();
   el.oninput = el.onchange = e => {
     const t = e.target as HTMLInputElement;
     const key = t.dataset.set;
     if (!key || t.dataset.bool !== undefined) return;
+    if (t.dataset.json !== undefined) {
+      if (e.type !== "change") return;
+      try { void settings.set(key, JSON.parse(t.value)); t.classList.remove("st__bad"); } catch { t.classList.add("st__bad"); }
+      return;
+    }
     if (e.type === "input" && t.tagName === "SELECT") return;
     if (e.type === "input" && t.dataset.num === undefined) return void debounce(key, () => settings.set(key, t.value));
     void settings.set(key, t.dataset.num !== undefined ? Number(t.value) : t.value);
@@ -164,10 +183,19 @@ export function renderSettingsPage(el: HTMLElement) {
       t.classList.toggle("st__sw--on", on); t.textContent = on ? "[x] on" : "[ ] off";
       void settings.set(t.dataset.set!, on);
     }
+    if (t.dataset.go) main.querySelector(`#st-${CSS.escape(t.dataset.go)}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
     if (t.dataset.lsp) bus.emit("lsp:install", t.dataset.lsp);
+    if (t.dataset.url) void run("glyph.openExternal", t.dataset.url);
+    if (t.dataset.shell !== undefined) {
+      const want = !shellOn;
+      invoke("shell_integration", { enable: want }).then(() => { shellOn = want; t.outerHTML = shellBtn(); toast(want ? "added to the explorer menu" : "removed from the explorer menu", "ok"); }).catch(err => toast(String(err), "err", 5000));
+    }
   };
   el.onkeydown = e => e.stopPropagation();
   bus.emit("lsp:status");
+  if (focus) requestAnimationFrame(() => main.querySelector(`#st-${CSS.escape(focus)}`)?.scrollIntoView({ block: "start" }));
 }
+bus.on("settings", () => refreshPreview());
 const timers = new Map<string, number>();
 function debounce(k: string, f: () => void) { clearTimeout(timers.get(k)); timers.set(k, window.setTimeout(f, 400)); }
+export { fill };

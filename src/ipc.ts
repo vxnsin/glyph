@@ -58,6 +58,9 @@ async function mock(cmd: string, a: any): Promise<unknown> {
     case "ext_dir": return "~/.glyph/extensions";
     case "path_exists": return a.path in demo;
     case "lsp_running": return [];
+    case "launch_args": return [];
+    case "shell_integration_state": return false;
+    case "is_dir": return a.path === "/demo" || Object.keys(demo).some(k => k.startsWith(a.path + "/"));
     case "lsp_which": return [(a.commands as string[]).map(() => false), "~/.glyph/servers"];
     case "uri_of": return "file://" + a.path;
     case "doc_close": case "doc_rename": case "write_text": return null;

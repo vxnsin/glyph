@@ -123,8 +123,8 @@ button{font:inherit;color:inherit}
 /* ---------- welcome (no file open) ---------- */
 .welcome{position:absolute;inset:0;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .welcome__in{position:relative;z-index:1;width:min(560px,90%)}
-.welcome__logo{margin:0 0 6px;font-size:9px;line-height:1.05;color:var(--mo-accent);text-shadow:0 0 18px var(--mo-glow-soft);white-space:pre}
-.welcome__sub{color:var(--mo-muted);margin:0 0 18px}
+.welcome__logo{width:fit-content;margin:0 auto 6px;font-size:9px;line-height:1.05;color:var(--mo-accent);text-shadow:0 0 18px var(--mo-glow-soft);white-space:pre}
+.welcome__sub{color:var(--mo-muted);margin:0 0 18px;text-align:center}
 .welcome .mo-box{background:color-mix(in srgb,var(--mo-bg) 88%,transparent)}
 .welcome__acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px}
 .welcome__act{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid var(--mo-line);background:var(--mo-g1);cursor:pointer;text-align:left;color:var(--mo-soft);position:relative;overflow:hidden}
@@ -319,3 +319,85 @@ button.sb__it:hover{color:var(--mo-strong);background:var(--mo-g1)}
 .git__ch:hover .git__x{visibility:visible}
 .git__x:hover{color:var(--mo-accent);border-color:var(--mo-accent-deep)}
 .git__cm{padding:3px 4px;color:var(--mo-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+
+/* ---------- extensions in the left bar ---------- */
+.exts__tabs{display:flex;gap:2px;margin:8px 0 6px;border-bottom:1px solid var(--mo-line)}
+.exts__tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--mo-faint);padding:5px 6px;cursor:pointer;font:inherit;font-size:10.5px}
+.exts__tabs button:hover{color:var(--mo-soft)}
+.exts__tabs button.on{color:var(--mo-strong);border-bottom-color:var(--mo-accent)}
+.exts__tabs button:last-child{margin-left:auto}
+.xr{display:grid;grid-template-columns:32px 1fr auto;gap:8px;align-items:center;padding:7px 6px;border-bottom:1px dashed var(--mo-line);cursor:pointer}
+.xr:hover{background:var(--mo-g1)}
+.xr__ic{width:32px;height:32px;display:flex;align-items:center;justify-content:center;background:var(--mo-bg);border:1px solid var(--mo-line);color:var(--mo-accent);font-weight:800}
+.xr__ic img{width:26px;height:26px;object-fit:contain}
+.xr__b{min-width:0}
+.xr__t{color:var(--mo-strong);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xr__d{color:var(--mo-muted);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xr__m{color:var(--mo-faint);font-size:9.5px}
+.xr__s{font-size:11px}
+.xr__go{padding:2px 7px}
+
+/* ---------- extension page tabs ---------- */
+.vpages{position:absolute;inset:0;z-index:3;display:none;background:var(--mo-bg)}
+.editors--v .vpages{display:block}
+.vpage{display:none;position:absolute;inset:0;overflow:auto}
+.vpage--on{display:block}
+.tab--v .tab__ic{color:var(--mo-accent)}
+.xp{max-width:1000px;margin:0 auto;padding:26px 28px 40px}
+.xp__hd{display:flex;gap:18px;align-items:flex-start;padding-bottom:18px;border-bottom:1px dashed var(--mo-line)}
+.xp__ic{width:96px;height:96px;flex:none;display:flex;align-items:center;justify-content:center;border:1px solid var(--mo-line);background:var(--mo-g1);color:var(--mo-accent);font-size:42px;font-weight:800}
+.xp__ic img{width:80px;height:80px;object-fit:contain}
+.xp__b{min-width:0}
+.xp__t{margin:0;font-size:20px;color:var(--mo-strong)}
+.xp__id{color:var(--mo-faint);font-size:11px;margin:4px 0 8px}
+.xp__d{margin:0 0 12px;color:var(--mo-soft)}
+.xp__acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.xp__body{display:grid;grid-template-columns:1fr 240px;gap:24px;margin-top:16px}
+.xp__readme iframe{width:100%;border:0;min-height:200px;background:transparent}
+.xp__side ul{list-style:none;margin:0 0 6px;padding:0;font-size:11px;color:var(--mo-muted)}
+.xp__side li{padding:1px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xp__side li::before{content:'› ';color:var(--mo-accent)}
+
+/* ---------- settings ---------- */
+.st{display:grid;grid-template-columns:190px 1fr;grid-template-rows:100%;height:100%}
+.page[data-page=settings]{overflow:hidden}
+.st__nav{border-right:1px solid var(--mo-line);padding:18px 0;overflow:auto;position:sticky;top:0;max-height:100%}
+.st__nav button{display:block;width:100%;text-align:left;background:none;border:0;border-left:2px solid transparent;color:var(--mo-faint);padding:4px 16px;cursor:pointer;font:inherit;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st__nav button:hover{color:var(--mo-strong);border-left-color:var(--mo-accent)}
+.st__navhd{margin:14px 16px 4px;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--mo-dim)}
+.st__main{overflow:auto;min-height:0;padding:18px 28px 30px}
+.st__main>*{max-width:860px}
+.st__top{display:flex;align-items:center;gap:8px;position:sticky;top:-18px;background:var(--mo-bg);padding:6px 0 10px;z-index:1}
+.st__q{flex:1}
+.st__sec{scroll-margin-top:50px}
+.st__mod{color:var(--mo-accent);font-style:normal;font-size:8px;margin-left:6px}
+.st__json{font-family:inherit;font-size:11px;resize:vertical}
+.st__bad{border-color:var(--mo-accent)!important}
+.st__path{margin-top:24px}
+.st__foot{display:flex;justify-content:space-between;align-items:center;margin-top:28px;padding-top:12px;border-top:1px dashed var(--mo-line);font-size:11px;color:var(--mo-faint)}
+.st__foot button{background:none;border:0;color:var(--mo-soft);cursor:pointer;font:inherit;padding:0}
+.st__foot button:hover{color:var(--mo-strong);text-decoration:underline;text-decoration-color:var(--mo-accent)}
+
+/* discord preview: a small card in discord's own dark look */
+.dc{margin:4px 0 6px}
+.dc__card{width:320px;background:#232428;border-radius:8px;padding:12px;font-family:"gg sans","Segoe UI",system-ui,sans-serif;color:#dbdee1;font-size:13px}
+.dc__card--off{opacity:.55}
+.dc__hd{font-size:11px;font-weight:700;text-transform:uppercase;color:#b5bac1;margin-bottom:8px}
+.dc__row{display:flex;gap:12px;align-items:center}
+.dc__art{position:relative;width:64px;height:64px;flex:none}
+.dc__big{width:64px;height:64px;border-radius:8px;background:#000;color:#e0201f;font:800 34px/64px "JetBrains Mono",monospace;text-align:center}
+.dc__big span{animation:mo-blink 1s steps(1) infinite}
+.dc__small{position:absolute;right:-4px;bottom:-4px;width:22px;height:22px;border-radius:50%;background:#e0201f;color:#000;border:3px solid #232428;font:800 9px/16px "JetBrains Mono",monospace;text-align:center}
+.dc__txt{min-width:0;line-height:1.35}
+.dc__txt b{color:#fff;font-weight:600}
+.dc__txt div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc__time{color:#b5bac1;font-size:12px}
+.dc__btn{margin-top:10px;background:#4e5058;border-radius:3px;padding:6px;text-align:center;color:#fff;font-size:13px}
+.dc__st{margin-top:8px;font-size:11px;color:#b5bac1}
+.dc__ph{margin-bottom:8px}
+.dc__ph code{color:var(--mo-accent);margin-right:4px}
+
+/* start screen footer */
+.welcome__foot{display:flex;justify-content:center;gap:16px;margin-top:14px;font-size:10.5px;color:var(--mo-faint)}
+.welcome__foot button{background:none;border:0;color:var(--mo-faint);cursor:pointer;font:inherit;padding:0}
+.welcome__foot button:hover{color:var(--mo-accent)}

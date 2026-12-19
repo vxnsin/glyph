@@ -5,7 +5,7 @@ import "./styles/mosaic.css";
 import "./styles/app.css";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { invoke, inTauri } from "./ipc";
+import { invoke, inTauri, listen } from "./ipc";
 import { APP, basename, bus, command, commands, context, esc, eventKey, normKey, prettyKey, rel, run, settings, state, when } from "./core";
 import { contrib, languageName, loadContributions, clearLanguageConfigCache } from "./contrib";
 import { applyTheme } from "./theme";
@@ -23,7 +23,10 @@ import { palette } from "./ui/palette";
 import { channels, render as renderOutput, shownChannel, show as showOutput, log } from "./ui/output";
 import { startBackground } from "./fx/background";
 import { mountGit, refreshGit } from "./ui/git";
-import { renderMarket, renderSettingsPage } from "./ui/pages";
+import { renderSettingsPage } from "./ui/pages";
+import { renderExtPage } from "./ui/extpage";
+import { showExtensions } from "./ui/extview";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { loadIconTheme } from "./icons";
 import { startPresence } from "./presence";
 
@@ -42,10 +45,8 @@ app.innerHTML = `
     <div class="tb__dots"><button class="tb__dot" data-win="close" data-g="×" title="close"></button><button class="tb__dot" data-win="min" data-g="–" title="minimise"></button><button class="tb__dot" data-win="max" data-g="+" title="maximise"></button></div>
     <span class="tb__logo" data-tauri-drag-region>${APP.name}</span>
     <nav class="cats" role="tablist">
-      <button class="cat" data-cat="start"><span class="cat__k">1</span>start</button>
-      <button class="cat" data-cat="files"><span class="cat__k">2</span>files</button>
-      <button class="cat" data-cat="extensions"><span class="cat__k">3</span>extensions</button>
-      <button class="cat" data-cat="settings"><span class="cat__k">4</span>settings</button>
+      <button class="cat" data-cat="files"><span class="cat__k">1</span>editor</button>
+      <button class="cat" data-cat="settings"><span class="cat__k">2</span>settings</button>
     </nav>
     <div class="tb__title" data-tauri-drag-region></div>
     <button class="tb__btn" data-cmd="workbench.action.showCommands">commands<span class="mo-kbd">ctrl+shift+p</span></button>
@@ -67,7 +68,7 @@ app.innerHTML = `
     </aside>
     <section class="work">
       <div class="tabs" role="tablist"></div>
-      <div class="editors"><div class="nofile"><span class="mo-a">›</span> no file open · <span class="mo-kbd">ctrl+p</span> go to file · <span class="mo-kbd">ctrl+o</span> open folder</div></div>
+      <div class="editors"><div class="vpages"></div><div class="nofile"><span class="mo-a">›</span> no file open · <span class="mo-kbd">ctrl+p</span> go to file · <span class="mo-kbd">ctrl+o</span> open folder</div></div>
       <div class="panel">
         <div class="panel__resize"></div>
         <div class="panel__bar">
@@ -89,7 +90,6 @@ app.innerHTML = `
         </div>
       </div>
       <div class="page welcome" data-page="start"></div>
-      <div class="page" data-page="extensions"></div>
       <div class="page" data-page="settings"></div>
     </section>
   </div>
@@ -99,23 +99,26 @@ const $ = <T extends HTMLElement = HTMLElement>(s: string) => app.querySelector<
 const mainEl = $(".main"), work = $(".work"), tabsEl = $(".tabs"), welcome = $(".welcome"), titleEl = $(".tb__title"), nofile = $(".nofile");
 
 // ---------- categories (top tabs) ----------
-type Cat = "start" | "files" | "extensions" | "settings";
-let cat: Cat = "start";
+type Cat = "start" | "files" | "settings";
+let cat: Cat = "start", settingsFocus: string | undefined;
 function showCat(c: Cat) {
   cat = c;
   app.querySelectorAll<HTMLElement>(".cat").forEach(b => b.classList.toggle("cat--on", b.dataset.cat === c));
   app.querySelectorAll<HTMLElement>(".page").forEach(p => p.classList.toggle("page--on", p.dataset.page === c));
   work.classList.toggle("work--page", c !== "files");
   if (c === "start") { renderWelcome(); startWelcomeFx(); } else stopWelcomeFx();
-  if (c === "extensions") renderMarket(app.querySelector<HTMLElement>("[data-page=extensions]")!);
-  if (c === "settings") renderSettingsPage(app.querySelector<HTMLElement>("[data-page=settings]")!);
+  if (c === "settings") renderSettingsPage(app.querySelector<HTMLElement>("[data-page=settings]")!, settingsFocus);
+  settingsFocus = undefined;
   if (c === "files") requestAnimationFrame(() => ed.view?.focus());
 }
 app.querySelectorAll<HTMLElement>("[data-cat]").forEach(b => b.onclick = () => showCat(b.dataset.cat as Cat));
 let booting = true;
 bus.on("active", (p: string) => { if (p && cat !== "files" && !booting) showCat("files"); });
 // keys 1-4 with alt switch the top tabs
-for (const [i, c] of (["start", "files", "extensions", "settings"] as Cat[]).entries()) command({ id: "glyph.cat." + c, title: "go to " + c, category: "view", key: "alt+" + (i + 1), run: () => showCat(c), source: "glyph" });
+for (const [i, c] of (["files", "settings"] as Cat[]).entries()) command({ id: "glyph.cat." + c, title: c === "files" ? "go to editor" : "go to settings", category: "view", key: "alt+" + (i + 1), run: () => showCat(c), source: "glyph" });
+command({ id: "glyph.welcome", title: "start screen", category: "view", run: () => showCat("start"), source: "glyph" });
+$(".tb__logo").onclick = () => showCat(cat === "start" ? "files" : "start");
+bus.on("settings:open", (id?: string) => { settingsFocus = id ? "ext:" + id : undefined; showCat("settings"); });
 
 // ---------- window controls ----------
 app.querySelectorAll<HTMLElement>("[data-win]").forEach(b => b.onclick = async () => {
@@ -139,7 +142,7 @@ async function confirmCloseAll() {
 
 type Side = "files" | "git" | "ext";
 let side: Side = "files";
-const SIDE_TITLES: Record<Side, string> = { files: "file manager", git: "source control", ext: "installed extensions" };
+const SIDE_TITLES: Record<Side, string> = { files: "file manager", git: "source control", ext: "extensions" };
 function showSide(which: Side, toggle = false) {
   if (toggle && which === side && !mainEl.classList.contains("side-off")) { mainEl.classList.add("side-off"); return; }
   side = which;
@@ -148,6 +151,7 @@ function showSide(which: Side, toggle = false) {
   app.querySelectorAll<HTMLElement>(".side__body").forEach(v => (v.style.display = v.dataset.view === which ? "" : "none"));
   $(".side__hd").textContent = SIDE_TITLES[which];
   if (which === "git") void refreshGit();
+  if (which === "ext") showExtensions();
 }
 app.querySelectorAll<HTMLElement>(".act__it[data-side]").forEach(t => t.onclick = () => showSide(t.dataset.side as Side, true));
 dragResize($(".side__resize"), "x", w => { mainEl.style.setProperty("--side-w", Math.max(160, Math.min(560, w)) + "px"); });
@@ -205,13 +209,48 @@ function renderProblems() {
 bus.on("diagnostics", () => renderProblems());
 
 // ---------- tabs ----------
+// ---------- extension pages as editor tabs ----------
+const vtabs: { id: string; name: string; el: HTMLElement }[] = [];
+let vActive: string | null = null;
+function openExtTab(id: string, remote?: any) {
+  const key = "ext:" + id.toLowerCase();
+  let t = vtabs.find(x => x.id === key);
+  if (!t) {
+    const el = document.createElement("div");
+    el.className = "vpage";
+    $(".vpages").append(el);
+    t = { id: key, name: remote?.displayName ?? contrib.exts.find(e => e.id === id.toLowerCase())?.manifest.displayName ?? id, el };
+    vtabs.push(t);
+    void renderExtPage(el, id, remote);
+  }
+  showVtab(key);
+}
+function showVtab(key: string | null) {
+  vActive = key;
+  for (const t of vtabs) t.el.classList.toggle("vpage--on", t.id === key);
+  $(".editors").classList.toggle("editors--v", !!key);
+  if (key && cat !== "files") showCat("files");
+  renderTabs();
+}
+function closeVtab(key: string) {
+  const i = vtabs.findIndex(t => t.id === key);
+  if (i < 0) return;
+  vtabs[i].el.remove();
+  vtabs.splice(i, 1);
+  if (vActive === key) showVtab(vtabs[i]?.id ?? vtabs[i - 1]?.id ?? null);
+  else renderTabs();
+}
+bus.on("ext:open", (x: { id: string; remote?: any }) => openExtTab(x.id, x.remote));
+bus.on("active", () => { if (vActive && state.active) showVtab(null); });
+
 function renderTabs() {
   tabsEl.innerHTML = state.order.map(p => {
     const d = state.docs.get(p)!;
     return `<div class="tab${p === state.active ? " tab--on" : ""}${d.dirty ? " tab--dirty" : ""}" data-path="${esc(p)}" title="${esc(p)}" role="tab"><span class="tab__ic">■</span>${esc(d.name)}<button class="tab__x" aria-label="close"></button></div>`;
-  }).join("");
+  }).join("") + vtabs.map(t => `<div class="tab tab--v${t.id === vActive ? " tab--on" : ""}" data-vtab="${esc(t.id)}" role="tab"><span class="tab__ic">⧉</span>${esc(t.name)}<button class="tab__x" aria-label="close"></button></div>`).join("");
+  if (vActive) tabsEl.querySelectorAll(".tab:not(.tab--v)").forEach(x => x.classList.remove("tab--on"));
   tabsEl.querySelector(".tab--on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  nofile.style.display = state.active ? "none" : "";
+  nofile.style.display = state.active || vActive ? "none" : "";
   const d = state.docs.get(state.active);
   titleEl.innerHTML = d ? `${state.root ? esc(basename(state.root)) + " › " : ""}<b>${esc(rel(d.path))}</b>${d.dirty ? " ●" : ""}` : state.root ? `<b>${esc(basename(state.root))}</b>` : "";
   persistSession();
@@ -219,8 +258,13 @@ function renderTabs() {
 tabsEl.addEventListener("mousedown", e => {
   const tab = (e.target as HTMLElement).closest<HTMLElement>(".tab");
   if (!tab) return;
+  if (tab.dataset.vtab) {
+    if (e.button === 1 || (e.target as HTMLElement).closest(".tab__x")) { e.preventDefault(); closeVtab(tab.dataset.vtab); }
+    else if (e.button === 0) showVtab(tab.dataset.vtab);
+    return;
+  }
   if (e.button === 1 || (e.target as HTMLElement).closest(".tab__x")) { e.preventDefault(); void ed.closeDoc(tab.dataset.path!); return; }
-  if (e.button === 0) ed.activate(tab.dataset.path!);
+  if (e.button === 0) { if (vActive) showVtab(null); ed.activate(tab.dataset.path!); }
 });
 tabsEl.addEventListener("contextmenu", e => {
   const tab = (e.target as HTMLElement).closest<HTMLElement>(".tab");
@@ -255,7 +299,7 @@ function renderWelcome() {
           <button class="welcome__act" data-cmd="workbench.action.files.openFolder">open folder <span class="mo-kbd">ctrl+o</span></button>
           <button class="welcome__act" data-cmd="workbench.action.quickOpen">go to file <span class="mo-kbd">ctrl+p</span></button>
           <button class="welcome__act" data-cmd="workbench.action.showCommands">commands <span class="mo-kbd">ctrl+shift+p</span></button>
-          <button class="welcome__act" data-cmd="glyph.cat.extensions">extensions <span class="mo-kbd">ctrl+shift+x</span></button>
+          <button class="welcome__act" data-cmd="workbench.view.extensions">extensions <span class="mo-kbd">ctrl+shift+x</span></button>
           <button class="welcome__act" data-cmd="workbench.view.scm">source control <span class="mo-kbd">ctrl+shift+g</span></button>
           <button class="welcome__act" data-cmd="glyph.cat.settings">settings <span class="mo-kbd">ctrl+,</span></button>
           <button class="welcome__act" data-cmd="workbench.action.selectTheme">theme <span class="mo-kbd">ctrl+k t</span></button>
@@ -263,7 +307,9 @@ function renderWelcome() {
         </div>
         ${recent.length ? `<div class="welcome__recent"><div class="exts__hd" style="margin-top:0">recent</div>${recent.map(r => `<button data-recent="${esc(r)}">${esc(r)}</button>`).join("")}</div>` : ""}
       </div>
+      <div class="welcome__foot"><span>v${APP.version}</span><button data-url="https://github.com/vxnsin/glyph">github.com/vxnsin/glyph</button><button data-url="https://vensin.dev">vensin.dev</button></div>
     </div>`;
+  welcome.querySelectorAll<HTMLElement>("[data-url]").forEach(b => b.onclick = () => void run("glyph.openExternal", b.dataset.url));
   welcome.querySelectorAll<HTMLElement>("[data-recent]").forEach(b => b.onclick = () => openFolder(b.dataset.recent!));
 }
 function startWelcomeFx() {
@@ -385,8 +431,8 @@ g("editor.action.formatDocument", "format document", () => ed.formatDocument(), 
 g("editor.action.commentLine", "toggle line comment", () => ed.commentLine(), undefined, "editor");
 g("workbench.action.toggleSidebarVisibility", "toggle sidebar", () => mainEl.classList.toggle("side-off"), "ctrl+b", "view");
 g("workbench.view.explorer", "show files", () => showSide("files"), "ctrl+shift+e", "view");
-g("workbench.view.extensions", "extensions marketplace", () => showCat("extensions"), "ctrl+shift+x", "view");
-g("workbench.view.extensions.installed", "show installed extensions", () => { showCat("files"); showSide("ext"); }, undefined, "view");
+g("workbench.view.extensions", "extensions", () => { if (cat !== "files") showCat("files"); showSide("ext"); requestAnimationFrame(() => app.querySelector<HTMLInputElement>(".exts__q")?.focus()); }, "ctrl+shift+x", "view");
+g("glyph.openExternal", "open link in browser", (url: string) => (inTauri ? openUrl(url) : window.open(url, "_blank")), undefined, "glyph", true);
 g("workbench.view.scm", "source control", () => { if (cat !== "files") showCat("files"); showSide("git"); }, "ctrl+shift+g", "view");
 g("workbench.action.openSettings", "settings", () => showCat("settings"), "ctrl+,", "preferences");
 g("workbench.action.selectIconTheme", "file icon theme", async () => {
@@ -522,14 +568,30 @@ async function boot() {
   renderWelcome();
   renderTabs();
   log("glyph", `${APP.name} ${APP.version} · ${contrib.exts.length} extensions · settings in ${settings.path}`);
-  const last = localStorage.getItem("glyph.lastRoot") ?? (inTauri ? null : "/demo");
-  if (last && (await invoke<boolean>("path_exists", { path: last }).catch(() => false) || !inTauri)) await openFolder(last);
-  else void startHost();
+  // started with files or folders (explorer menu, "open with", command line): straight to the editor.
+  // started plainly: the start screen, with recent folders one click away.
   const q = new URLSearchParams(location.search);
-  if (q.get("open")) await ed.openDoc(q.get("open")!);
+  const launched = await invoke<string[]>("launch_args").catch(() => [] as string[]);
+  if (q.get("open")) launched.push(q.get("open")!);
+  if (!inTauri && !launched.length) await openFolder("/demo");
+  if (launched.length) await openLaunched(launched);
+  else if (inTauri) void startHost();
   booting = false;
   startPresence();
-  showCat(q.get("cat") as Cat || (q.get("open") ? "files" : "start"));
+  showCat(q.get("cat") as Cat || (launched.length ? "files" : "start"));
+  listen<string[]>("glyph://launch", paths => void openLaunched(paths).then(() => showCat("files")));
+}
+
+/** folders become the workspace, files open as tabs */
+async function openLaunched(paths: string[]) {
+  for (const p of paths) {
+    const isDir = await invoke<boolean>("is_dir", { path: p }).catch(() => p === "/demo");
+    if (isDir) await openFolder(p);
+    else {
+      if (!state.root) void startHost();
+      await ed.openDoc(p.replace(/\\/g, "/"));
+    }
+  }
 }
 
 boot().catch(e => { console.error(e); toast(String(e), "err", 8000); });

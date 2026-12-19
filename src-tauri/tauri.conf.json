@@ -21,12 +21,110 @@
         "backgroundColor": "#000000"
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": ["icons/icon.ico", "icons/icon.png"],
-    "resources": { "../exthost/dist/": "exthost/", "../extensions/": "extensions/" }
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "resources": {
+      "../exthost/dist/": "exthost/",
+      "../extensions/": "extensions/"
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "rs",
+          "toml"
+        ],
+        "name": "Rust source",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "ts",
+          "tsx",
+          "js",
+          "jsx",
+          "mjs",
+          "cjs"
+        ],
+        "name": "JavaScript / TypeScript",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "json",
+          "jsonc",
+          "yaml",
+          "yml",
+          "ini",
+          "cfg",
+          "conf",
+          "env",
+          "xml"
+        ],
+        "name": "Config file",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "md",
+          "markdown",
+          "txt",
+          "log"
+        ],
+        "name": "Text file",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "html",
+          "htm",
+          "css",
+          "scss",
+          "less",
+          "vue",
+          "svelte"
+        ],
+        "name": "Web source",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "py",
+          "go",
+          "c",
+          "h",
+          "cpp",
+          "hpp",
+          "cc",
+          "cs",
+          "java",
+          "kt",
+          "lua",
+          "php",
+          "rb",
+          "zig",
+          "sh",
+          "ps1",
+          "bat",
+          "sql"
+        ],
+        "name": "Source code",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh",
+        "installMode": "currentUser"
+      }
+    }
   }
 }

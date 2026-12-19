@@ -15,11 +15,19 @@ pub struct Presence {
     client_id: String,
     details: String,
     state: String,
-    start: i64,
+    start: Option<i64>,
     large_image: Option<String>,
     large_text: Option<String>,
     small_image: Option<String>,
     small_text: Option<String>,
+    #[serde(default)]
+    buttons: Vec<Btn>,
+}
+
+#[derive(Deserialize)]
+pub struct Btn {
+    label: String,
+    url: String,
 }
 
 fn set(p: &Presence) -> Result<(), String> {
@@ -37,11 +45,16 @@ fn set(p: &Presence) -> Result<(), String> {
     if let Some(s) = &p.large_text { assets = assets.large_text(s.as_str()); }
     if let Some(s) = &p.small_image { assets = assets.small_image(s.as_str()); }
     if let Some(s) = &p.small_text { assets = assets.small_text(s.as_str()); }
-    let act = activity::Activity::new()
-        .details(p.details.as_str())
-        .state(p.state.as_str())
-        .assets(assets)
-        .timestamps(activity::Timestamps::new().start(p.start));
+    let mut act = activity::Activity::new().details(p.details.as_str()).assets(assets);
+    if !p.state.is_empty() {
+        act = act.state(p.state.as_str());
+    }
+    if let Some(t) = p.start {
+        act = act.timestamps(activity::Timestamps::new().start(t));
+    }
+    if !p.buttons.is_empty() {
+        act = act.buttons(p.buttons.iter().take(2).map(|b| activity::Button::new(b.label.as_str(), b.url.as_str())).collect());
+    }
     let (_, c) = g.as_mut().unwrap();
     if let Err(e) = c.set_activity(act) {
         // the pipe breaks when discord restarts; drop the client so the next call reconnects

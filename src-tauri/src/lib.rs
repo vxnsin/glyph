@@ -6,13 +6,14 @@ mod fs;
 mod git;
 mod lsp;
 mod pty;
+mod shell;
 
 use docs::{Change, Docs};
 use exthost::ExtHost;
 use lsp::{path_to_uri, Lsp};
 use serde_json::{json, Value};
 use std::time::Duration;
-use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 // ---------- documents ----------
 
@@ -106,6 +107,20 @@ async fn lsp_request(app: AppHandle, language: String, method: String, params: V
     .map_err(|e| json!(e.to_string()))?
 }
 
+/// files or folders glyph was started with (`glyph some/file.rs`, "open with", explorer menu)
+#[tauri::command]
+fn launch_args() -> Vec<String> {
+    std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .filter_map(|a| std::fs::canonicalize(&a).ok())
+        .map(|p| {
+            let s = p.to_string_lossy().replace('\\', "/");
+            s.strip_prefix("//?/").map(str::to_string).unwrap_or(s)
+        })
+        .collect()
+}
+
 /// which of these server commands can be started, and where npm should install missing ones
 #[tauri::command]
 fn lsp_which(commands: Vec<String>) -> (Vec<bool>, String) {
@@ -165,6 +180,23 @@ fn settings_write(text: String) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let paths: Vec<String> = argv
+                .iter()
+                .skip(1)
+                .filter(|a| !a.starts_with('-'))
+                .filter_map(|a| std::fs::canonicalize(std::path::Path::new(&cwd).join(a)).ok())
+                .map(|p| {
+                    let s = p.to_string_lossy().replace('\\', "/");
+                    s.strip_prefix("//?/").map(str::to_string).unwrap_or(s)
+                })
+                .collect();
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+            let _ = app.emit("glyph://launch", paths);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Docs::default())
@@ -181,6 +213,7 @@ pub fn run() {
             fs::rename_path,
             fs::delete_path,
             fs::path_exists,
+            fs::is_dir,
             fs::list_files,
             fs::home_dir,
             git::git,
@@ -194,6 +227,9 @@ pub fn run() {
             lsp_request,
             lsp_running,
             lsp_which,
+            launch_args,
+            shell::shell_integration,
+            shell::shell_integration_state,
             discord::discord_set,
             discord::discord_clear,
             uri_of,
