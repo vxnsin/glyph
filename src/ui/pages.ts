@@ -6,6 +6,7 @@ import { contrib } from "../contrib";
 import { invoke } from "../ipc";
 import { toast } from "./overlays";
 import { DISCORD_DEFAULTS, PLACEHOLDERS, fill, presenceNow } from "../presence";
+import { lastCheck } from "../updater";
 
 type Field = { key: string; label: string; hint?: string } & (
   | { kind: "select"; options: () => { v: string; l: string }[]; def: string }
@@ -32,6 +33,10 @@ const BASE: Section[] = [
   ] },
   { id: "terminal", title: "terminal", fields: [
     { key: "terminal.integrated.shell", label: "shell", kind: "text", def: "", placeholder: "pwsh / powershell.exe / bash …", hint: "empty picks pwsh, then powershell" },
+  ] },
+  { id: "updates", title: "updates", extra: updateRow, fields: [
+    { key: "update.checkOnStart", label: "look for updates on start", kind: "bool", def: true },
+    { key: "update.autoInstall", label: "install updates without asking", kind: "bool", def: false, hint: "glyph still asks before restarting" },
   ] },
   { id: "system", title: "windows", sub: "explorer menu", extra: shellRow, fields: [] },
   { id: "discord", title: "discord", sub: "rich presence", extra: discordPreview, fields: [
@@ -89,6 +94,14 @@ function field(f: Field) {
   const changed = JSON.stringify(v) !== JSON.stringify(f.def);
   return `<label class="st__row" data-search="${esc((f.label + " " + f.key + " " + (f.hint ?? "")).toLowerCase())}"><span class="st__l">${esc(f.label)}${changed ? `<i class="st__mod" title="changed">●</i>` : ""}<span class="st__k">${esc(f.key)}</span>${f.hint ? `<span class="st__h">${esc(f.hint)}</span>` : ""}</span>${input}</label>`;
 }
+
+// ---------- updates ----------
+function updateRow() {
+  const c = lastCheck;
+  const st = !c ? "not checked yet" : c.error ? `last check failed: ${c.error.slice(0, 120)}` : c.version ? `glyph ${c.version} is available` : `up to date · checked ${new Date(c.at).toLocaleTimeString()}`;
+  return `<div class="st__row" data-search="update updates version check"><span class="st__l">glyph v${esc(APP.version)}<span class="st__h st__upd">${esc(st)}</span></span><button class="mo-btn mo-btn--sm" data-cmd="glyph.checkForUpdates">check for updates</button></div>`;
+}
+bus.on("update:checked", () => { const el = document.querySelector(".page--on .st__upd"); if (el) el.outerHTML = updateRow().match(/<span class="st__h st__upd">.*?<\/span>/)![0]; });
 
 // ---------- explorer integration ----------
 let shellOn: boolean | null = null;

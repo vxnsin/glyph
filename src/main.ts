@@ -29,6 +29,7 @@ import { showExtensions } from "./ui/extview";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { loadIconTheme } from "./icons";
 import { startPresence } from "./presence";
+import { startUpdater, checkForUpdates } from "./updater";
 
 const LOGO = [
   " ██████  ██      ██    ██ ██████  ██   ██",
@@ -433,6 +434,7 @@ g("workbench.action.toggleSidebarVisibility", "toggle sidebar", () => mainEl.cla
 g("workbench.view.explorer", "show files", () => showSide("files"), "ctrl+shift+e", "view");
 g("workbench.view.extensions", "extensions", () => { if (cat !== "files") showCat("files"); showSide("ext"); requestAnimationFrame(() => app.querySelector<HTMLInputElement>(".exts__q")?.focus()); }, "ctrl+shift+x", "view");
 g("glyph.lsp.install", "install language server for this file", async () => { const d = state.docs.get(state.active); if (d) { const { installServer } = await import("./lsp"); await installServer(d.language); } }, undefined, "preferences");
+g("glyph.checkForUpdates", "check for updates", () => checkForUpdates(true), undefined, "glyph");
 g("glyph.openExternal", "open link in browser", (url: string) => (inTauri ? openUrl(url) : window.open(url, "_blank")), undefined, "glyph", true);
 g("workbench.view.scm", "source control", () => { if (cat !== "files") showCat("files"); showSide("git"); }, "ctrl+shift+g", "view");
 g("workbench.action.openSettings", "settings", () => showCat("settings"), "ctrl+,", "preferences");
@@ -579,6 +581,7 @@ async function boot() {
   else if (inTauri) void startHost();
   booting = false;
   startPresence();
+  startUpdater();
   showCat(q.get("cat") as Cat || (launched.length ? "files" : "start"));
   listen<string[]>("glyph://launch", paths => void openLaunched(paths).then(() => showCat("files")));
 }
