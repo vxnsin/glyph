@@ -420,3 +420,33 @@ button.sb__it:hover{color:var(--mo-strong);background:var(--mo-g1)}
 .nt__cb input{accent-color:var(--mo-accent);margin:0}
 .nt__acts{display:flex;gap:6px}
 @keyframes nt-in{from{opacity:0;transform:translateX(12px)}}
+
+/* search view */
+.sr__form{position:relative;padding:8px 10px 4px;display:grid;grid-template-columns:1fr auto;gap:4px 6px;align-items:start}
+.sr__q{position:relative}
+.sr__in{width:100%;font-size:12px;padding:5px 78px 5px 8px}
+.sr__globs .sr__in{padding-right:8px}
+.sr__opts{position:absolute;right:3px;top:50%;transform:translateY(-50%);display:flex;gap:1px}
+.sr__o{font:inherit;font-size:10.5px;padding:1px 4px;min-width:22px;background:none;border:1px solid transparent;color:var(--mo-faint);cursor:pointer}
+.sr__o:hover{color:var(--mo-strong)}
+.sr__o--on{color:var(--mo-accent);border-color:color-mix(in srgb,var(--mo-accent) 55%,transparent);background:color-mix(in srgb,var(--mo-accent) 10%,transparent)}
+.sr__more{font:inherit;font-size:11px;background:none;border:0;color:var(--mo-faint);cursor:pointer;padding:5px 2px}
+.sr__more:hover{color:var(--mo-strong)}
+.sr__globs{grid-column:1/-1;display:grid;gap:4px}
+.sr__globs[hidden]{display:none}
+.sr__sum{padding:2px 12px 6px;font-size:11px;color:var(--mo-faint)}
+.sr__err{color:var(--mo-accent)}
+.sr__res{overflow:auto;flex:1;min-height:0;padding-bottom:12px}
+.sr__file{display:flex;align-items:center;gap:6px;padding:3px 10px 3px 6px;cursor:pointer;color:var(--mo-strong);white-space:nowrap}
+.sr__file:hover{background:var(--mo-g1)}
+.sr__tw{width:10px;color:var(--mo-faint);font-size:10px}
+.sr__fn{flex:none}
+.sr__dir{overflow:hidden;text-overflow:ellipsis;font-size:11px;flex:1}
+.sr__n{font-size:10px;color:var(--mo-faint);padding:0 5px;border:1px solid var(--mo-line)}
+.sr__hit{display:flex;gap:8px;padding:1px 10px 1px 26px;cursor:pointer;color:var(--mo-soft);white-space:nowrap;font-size:12px}
+.sr__hit:hover{background:var(--mo-g1);color:var(--mo-strong)}
+.sr__hit--on{background:color-mix(in srgb,var(--mo-accent) 12%,transparent);color:var(--mo-strong)}
+.sr__ln{color:var(--mo-faint);min-width:26px;text-align:right;flex:none;font-size:11px}
+.sr__tx{overflow:hidden;text-overflow:ellipsis}
+.sr__tx mark{background:color-mix(in srgb,var(--mo-accent) 30%,transparent);color:var(--mo-strong);outline:1px solid color-mix(in srgb,var(--mo-accent) 50%,transparent)}
+.side__body[data-view=search]{display:flex;flex-direction:column;min-height:0}

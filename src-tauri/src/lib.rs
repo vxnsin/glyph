@@ -6,6 +6,7 @@ mod fs;
 mod git;
 mod lsp;
 mod pty;
+mod search;
 mod shell;
 
 use docs::{Change, Docs};
@@ -216,6 +217,7 @@ pub fn run() {
             fs::delete_path,
             fs::path_exists,
             fs::is_dir,
+            search::search,
             fs::list_files,
             fs::home_dir,
             git::git,

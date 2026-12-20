@@ -19,6 +19,7 @@ The screenshots were taken in the desktop app.
 
 - Opens folders and files, with tabs, a file tree using Material icons, editing, saving and a command palette (`ctrl+shift+p`, `ctrl+p` for files, `:` for a line).
 - Highlights code with TextMate grammars, using the engine VS Code uses. Grammars for more than 30 languages ship with it.
+- Searches across the whole folder (`ctrl+shift+f`) with match case, whole word, regular expressions and include/exclude globs. The search runs in the Rust core and skips `.git`, `node_modules`, `target`, `dist` and binary files.
 - Has a terminal (`` ctrl+` ``) backed by a real pty that runs your default shell.
 - Includes a source control view: changes, staging, commits, pull and push, plus a link to the GitHub repo.
 - Offers IntelliSense through language servers: completion, hover, diagnostics, go to definition and formatting. When you open a file whose server is missing, a popup in the bottom right offers to install it. That popup has install and ignore buttons and a "don't remind me" box, and it can be closed.
@@ -98,7 +99,7 @@ Why it's built this way:
 
 ```
 src/              web ui: editor.ts, textmate.ts, theme.ts, exthost.ts, lsp.ts, presence.ts, updater.ts, ui/*
-src-tauri/src/    rust core: docs.rs, fs.rs, pty.rs, lsp.rs, exthost.rs, extensions.rs, git.rs, discord.rs, shell.rs
+src-tauri/src/    rust core: docs.rs, fs.rs, pty.rs, lsp.rs, exthost.rs, extensions.rs, git.rs, discord.rs, shell.rs, search.rs
 exthost/src/      extension host: host.ts, api.ts (the vscode shim), types.ts, documents.ts
 extensions/       built-in extensions: themes, icon theme, grammars
 scripts/          icon and theme generators, fetch-builtins.mjs, headless extension smoke test
@@ -193,7 +194,7 @@ Anything the shim doesn't implement goes through a proxy. The call returns somet
 | `ctrl+s` / `ctrl+w` | save / close |
 | `` ctrl+` `` | terminal |
 | `ctrl+b` / `ctrl+j` | sidebar / panel |
-| `ctrl+shift+e` / `ctrl+shift+g` / `ctrl+shift+x` | files / source control / extensions |
+| `ctrl+shift+e` / `ctrl+shift+f` / `ctrl+shift+g` / `ctrl+shift+x` | files / search / source control / extensions |
 | `alt+1` / `alt+2` | editor / settings |
 | `ctrl+,` | settings |
 | `ctrl+k t` | color theme |
@@ -204,7 +205,7 @@ Right-click opens glyph's own menu. Shift+right-click gives the native one.
 
 ## Not done yet
 
-- Split editors, a search panel across files, multi-root workspaces.
+- Split editors, replace across files, multi-root workspaces.
 - The API areas marked missing above, `vscode-languageclient` most of all.
 - Semantic highlighting.
 - Code signing for the installer, so Windows SmartScreen doesn't warn on first run.

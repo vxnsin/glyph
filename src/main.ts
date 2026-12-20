@@ -30,6 +30,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { loadIconTheme } from "./icons";
 import { startPresence } from "./presence";
 import { startUpdater, checkForUpdates } from "./updater";
+import { mountSearch, focusSearch } from "./ui/search";
 
 const LOGO = [
   " ██████  ██      ██    ██ ██████  ██   ██",
@@ -55,6 +56,7 @@ app.innerHTML = `
   <div class="main">
     <nav class="act" aria-label="views">
       <button class="act__it act__it--on" data-side="files" title="file manager · ctrl+shift+e"><svg viewBox="0 0 16 16"><path d="M2 2h5l2 2h5v10H2z"/></svg></button>
+      <button class="act__it" data-side="search" title="search · ctrl+shift+f"><svg viewBox="0 0 16 16"><circle cx="6.8" cy="6.8" r="4.3"/><path d="M10 10l4.3 4.3"/></svg></button>
       <button class="act__it" data-side="git" title="source control / github · ctrl+shift+g"><svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="6" r="1.8"/><path d="M4 5.3v5.4M12 7.8c0 3-8 1.5-8 3"/></svg><span class="act__n" data-n="git"></span></button>
       <button class="act__it" data-side="ext" title="installed extensions · ctrl+shift+x"><svg viewBox="0 0 16 16"><path d="M2 2h5v5H2zM9 9h5v5H9zM2 9h5v5H2zM10 1.5l4.5 4.5L10 10.5 5.5 6z"/></svg></button>
       <span class="act__sp"></span>
@@ -63,6 +65,7 @@ app.innerHTML = `
     <aside class="side">
       <div class="side__hd"></div>
       <div class="side__body" data-view="files"></div>
+      <div class="side__body" data-view="search" style="display:none"></div>
       <div class="side__body" data-view="git" style="display:none"></div>
       <div class="side__body" data-view="ext" style="display:none"></div>
       <div class="side__resize"></div>
@@ -141,9 +144,9 @@ async function confirmCloseAll() {
 
 // ---------- sidebar ----------
 
-type Side = "files" | "git" | "ext";
+type Side = "files" | "search" | "git" | "ext";
 let side: Side = "files";
-const SIDE_TITLES: Record<Side, string> = { files: "file manager", git: "source control", ext: "extensions" };
+const SIDE_TITLES: Record<Side, string> = { files: "file manager", search: "search", git: "source control", ext: "extensions" };
 function showSide(which: Side, toggle = false) {
   if (toggle && which === side && !mainEl.classList.contains("side-off")) { mainEl.classList.add("side-off"); return; }
   side = which;
@@ -153,6 +156,7 @@ function showSide(which: Side, toggle = false) {
   $(".side__hd").textContent = SIDE_TITLES[which];
   if (which === "git") void refreshGit();
   if (which === "ext") showExtensions();
+  if (which === "search") requestAnimationFrame(() => focusSearch());
 }
 app.querySelectorAll<HTMLElement>(".act__it[data-side]").forEach(t => t.onclick = () => showSide(t.dataset.side as Side, true));
 dragResize($(".side__resize"), "x", w => { mainEl.style.setProperty("--side-w", Math.max(160, Math.min(560, w)) + "px"); });
@@ -341,6 +345,7 @@ async function openFolder(path?: string) {
   if (state.root && !(await confirmCloseAll())) return;
   for (const p of [...state.order]) await ed.closeDoc(p, true);
   state.root = path;
+  bus.emit("root", path);
   context.set("workspaceFolderCount", 1);
   pushRecent(path);
   localStorage.setItem("glyph.lastRoot", path);
@@ -436,6 +441,14 @@ g("workbench.view.extensions", "extensions", () => { if (cat !== "files") showCa
 g("glyph.lsp.install", "install language server for this file", async () => { const d = state.docs.get(state.active); if (d) { const { installServer } = await import("./lsp"); await installServer(d.language); } }, undefined, "preferences");
 g("glyph.checkForUpdates", "check for updates", () => checkForUpdates(true), undefined, "glyph");
 g("glyph.openExternal", "open link in browser", (url: string) => (inTauri ? openUrl(url) : window.open(url, "_blank")), undefined, "glyph", true);
+g("workbench.action.findInFiles", "search in files", (text?: string) => {
+  if (cat !== "files") showCat("files");
+  // start with the selected text, like vs code
+  const sel = ed.view?.state.selection.main;
+  const pick = typeof text === "string" ? text : sel && !sel.empty && sel.to - sel.from < 200 ? ed.view.state.sliceDoc(sel.from, sel.to) : undefined;
+  showSide("search");
+  requestAnimationFrame(() => focusSearch(pick && !pick.includes("\n") ? pick : undefined));
+}, "ctrl+shift+f", "view");
 g("workbench.view.scm", "source control", () => { if (cat !== "files") showCat("files"); showSide("git"); }, "ctrl+shift+g", "view");
 g("workbench.action.openSettings", "settings", () => showCat("settings"), "ctrl+,", "preferences");
 g("workbench.action.selectIconTheme", "file icon theme", async () => {
@@ -565,6 +578,7 @@ async function boot() {
   await mountTree($("[data-view=files]"));
   mountExtensions($("[data-view=ext]"));
   mountGit($("[data-view=git]"));
+  mountSearch($("[data-view=search]"));
   showSide("files");
   mountTerminal($("[data-pv=terminal]"), $(".term-tabs"));
   mountStatusbar($(".sb"));

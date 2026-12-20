@@ -39,6 +39,20 @@ async function mock(cmd: string, a: any): Promise<unknown> {
       }
       return [...names].sort((x, y) => Number(y[1]) - Number(x[1]) || x[0].localeCompare(y[0])).map(([name, dir]) => ({ name, dir, path: base + name }));
     }
+    case "search": {
+      // browser preview: plain substring search over the demo files
+      const q = a.query, hits: any[] = [];
+      const needle = q.case ? q.text : q.text.toLowerCase();
+      for (const [p, t] of Object.entries(demo)) {
+        if (!p.startsWith(q.root + "/") || typeof t !== "string") continue;
+        (t as string).split("\n").forEach((line, i) => {
+          const hay = q.case ? line : line.toLowerCase();
+          for (let at = hay.indexOf(needle); needle && at >= 0; at = hay.indexOf(needle, at + needle.length))
+            hits.push({ path: p.slice(q.root.length + 1), line: i + 1, from: at, to: at + needle.length, text: line, col: at });
+        });
+      }
+      return { hits, files: new Set(hits.map(h => h.path)).size, truncated: false };
+    }
     case "list_files": return Object.keys(demo).filter(p => p.startsWith(a.root)).map(p => p.slice(a.root.length + 1));
     case "read_text":
       if (a.path in demo) return demo[a.path];

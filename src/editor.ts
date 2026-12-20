@@ -1,7 +1,7 @@
 // one codemirror view; each open file keeps its own EditorState and the view swaps them.
 // every edit is forwarded to the rust core (rope, language servers, extension host).
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars } from "@codemirror/view";
-import { EditorState, Compartment, type Extension, type ChangeSpec } from "@codemirror/state";
+import { EditorState, EditorSelection, Compartment, type Extension, type ChangeSpec } from "@codemirror/state";
 import { history, defaultKeymap, historyKeymap, indentWithTab, toggleComment } from "@codemirror/commands";
 import { searchKeymap, highlightSelectionMatches, search } from "@codemirror/search";
 import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, snippet } from "@codemirror/autocomplete";
@@ -232,7 +232,8 @@ export function setSelection(path: string, sel: any) {
     return { anchor: lspToPos(st.doc, a), head: lspToPos(st.doc, h) };
   });
   if (!ranges.length) return;
-  view.dispatch({ selection: { ranges: ranges.map(r => ({ anchor: r.anchor, head: r.head })) as any, mainIndex: 0 } as any, scrollIntoView: true });
+  const max = st.doc.length, clamp = (n: number) => Math.max(0, Math.min(max, n));
+  view.dispatch({ selection: EditorSelection.create(ranges.map((r: { anchor: number; head: number }) => EditorSelection.range(clamp(r.anchor), clamp(r.head))), 0), effects: EditorView.scrollIntoView(clamp(ranges[0].head), { y: "center" }) });
 }
 
 export function reveal(path: string, range: any) {
