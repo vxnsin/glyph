@@ -195,8 +195,14 @@ export function completionSource(path: () => string, language: () => string) {
     if (running(lang)) jobs.push((async () => {
       try {
         const r = await req(lang, "textDocument/completion", { textDocument: await docId(p), position, context: trigger ? { triggerKind: 2, triggerCharacter: trigger } : { triggerKind: 1 } });
-        const items = Array.isArray(r) ? r : r?.items ?? [];
-        for (const it of items.slice(0, 400)) {
+        const items: any[] = Array.isArray(r) ? r : r?.items ?? [];
+        // servers like tsserver send every global (thousands). keep the ones that can match what was typed
+        // before capping, otherwise names late in the server's order (Promise, location) never show up
+        const typed = word ? ctx.state.sliceDoc(word.from, ctx.pos).toLowerCase() : "";
+        const fits = (it: any) => !typed || fuzzy((it.filterText ?? it.label ?? "").toLowerCase(), typed);
+        const pick = items.length > 600 ? items.filter(fits) : items;
+        pick.sort((x, y) => (x.sortText ?? x.label ?? "").localeCompare(y.sortText ?? y.label ?? ""));
+        for (const it of pick.slice(0, 600)) {
           const c = lspItem(it, ctx.state.doc, from);
           // codemirror wants one `from` per result; items with other ranges are rare enough to drop
           if (c._from === from) { delete c._from; options.push(c); }
@@ -223,6 +229,13 @@ export function completionSource(path: () => string, language: () => string) {
     if (!options.length) return null;
     return { from, options, validFor: /^[\w$-]*$/ };
   };
+}
+
+// every typed char appears in order (what codemirror's matcher accepts, roughly)
+function fuzzy(label: string, typed: string) {
+  let i = 0;
+  for (const ch of label) if (ch === typed[i] && ++i === typed.length) return true;
+  return i === typed.length;
 }
 
 // words of the open file for "suggest words" (cached per document state)
