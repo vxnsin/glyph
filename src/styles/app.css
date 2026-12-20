@@ -450,3 +450,12 @@ button.sb__it:hover{color:var(--mo-strong);background:var(--mo-g1)}
 .sr__tx{overflow:hidden;text-overflow:ellipsis}
 .sr__tx mark{background:color-mix(in srgb,var(--mo-accent) 30%,transparent);color:var(--mo-strong);outline:1px solid color-mix(in srgb,var(--mo-accent) 50%,transparent)}
 .side__body[data-view=search]{display:flex;flex-direction:column;min-height:0}
+.sr__in--rep{padding-right:8px}
+.sr__all{font:inherit;font-size:10.5px;background:none;border:1px solid var(--mo-line);color:var(--mo-soft);cursor:pointer;padding:4px 6px;white-space:nowrap}
+.sr__all:hover:not(:disabled){color:var(--mo-on-accent);background:var(--mo-accent);border-color:var(--mo-accent)}
+.sr__all:disabled{opacity:.4;cursor:default}
+.sr__fr{font:inherit;font-size:11px;background:none;border:0;color:var(--mo-faint);cursor:pointer;padding:0 3px;visibility:hidden}
+.sr__file:hover .sr__fr{visibility:visible}
+.sr__fr:hover{color:var(--mo-accent)}
+.sr__tx del{text-decoration:line-through;color:var(--mo-faint);background:color-mix(in srgb,var(--mo-accent) 14%,transparent)}
+.sr__tx ins{text-decoration:none;color:var(--mo-strong);background:color-mix(in srgb,#3ddc84 22%,transparent)}

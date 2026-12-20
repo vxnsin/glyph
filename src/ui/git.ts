@@ -116,3 +116,6 @@ async function onClick(e: MouseEvent) {
     }
   } catch (err) { toast(String(err), "err", 5000); }
 }
+
+// other views (search › replace) changed files
+bus.on("git:refresh", () => { if (state.root) void refreshGit(); });

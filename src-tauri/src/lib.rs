@@ -218,6 +218,8 @@ pub fn run() {
             fs::path_exists,
             fs::is_dir,
             search::search,
+            search::replace_in_files,
+            search::replace_edits,
             fs::list_files,
             fs::home_dir,
             git::git,

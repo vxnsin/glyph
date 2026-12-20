@@ -39,11 +39,22 @@ async function mock(cmd: string, a: any): Promise<unknown> {
       }
       return [...names].sort((x, y) => Number(y[1]) - Number(x[1]) || x[0].localeCompare(y[0])).map(([name, dir]) => ({ name, dir, path: base + name }));
     }
+    case "replace_edits": {
+      const q = a.query, out: any[] = [];
+      (a.text as string).split("\n").forEach((line, n) => { for (let at = line.indexOf(q.text); q.text && at >= 0; at = line.indexOf(q.text, at + q.text.length)) out.push({ line: n, from: at, to: at + q.text.length, text: a.replacement }); });
+      return out;
+    }
+    case "replace_in_files": {
+      let count = 0;
+      for (const p of a.paths) { const k = a.query.root + "/" + p, t = demo[k]; if (typeof t !== "string") continue; const parts = t.split(a.query.text); count += parts.length - 1; demo[k] = parts.join(a.replacement); }
+      return { files: a.paths.length, count, failed: [] };
+    }
     case "search": {
       // browser preview: plain substring search over the demo files
       const q = a.query, hits: any[] = [];
       const needle = q.case ? q.text : q.text.toLowerCase();
-      for (const [p, t] of Object.entries(demo)) {
+      for (const [p, t0] of Object.entries(demo)) {
+        const t = q.overrides?.[p.slice(q.root.length + 1)] ?? t0;
         if (!p.startsWith(q.root + "/") || typeof t !== "string") continue;
         (t as string).split("\n").forEach((line, i) => {
           const hay = q.case ? line : line.toLowerCase();
