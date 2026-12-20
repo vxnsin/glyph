@@ -78,8 +78,20 @@ button{font:inherit;color:inherit}
 
 /* ---------- editor area ---------- */
 .editors{position:relative;min-height:0;min-width:0}
-.editors>.cm-editor{height:100%}
-.editors>.cm-editor.is-hidden{display:none!important}
+.panes{position:absolute;inset:0;display:flex}
+.pane{flex:1 1 0;min-width:0;display:flex;flex-direction:column;position:relative}
+.pane>.cm-editor{flex:1;min-height:0}
+.pane>.cm-editor.is-hidden{display:none!important}
+.pane__hd{display:none;align-items:center;gap:6px;height:22px;padding:0 4px 0 10px;font-size:10.5px;color:var(--mo-faint);border-bottom:1px solid var(--mo-line);flex:none}
+.editors--split .pane__hd{display:flex}
+.editors--split .pane+.pane{border-left:1px solid var(--mo-line)}
+.pane__name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pane--on .pane__name{color:var(--mo-strong)}
+.pane--on .pane__name::before{content:'› ';color:var(--mo-accent)}
+.pane__x{font:inherit;background:none;border:0;color:var(--mo-faint);cursor:pointer;padding:0 6px;font-size:13px;line-height:1}
+.pane__x:hover{color:var(--mo-accent)}
+.editors--split .pane:not(.pane--on) .cm-cursorLayer{opacity:.35}
+.tab--side{box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--mo-accent) 45%,transparent)}
 .cm-editor{height:100%;background:transparent;color:var(--mo-fg);font-size:var(--editor-fs,13px)}
 .cm-editor.cm-focused{outline:none}
 .cm-scroller{font-family:var(--mo-mono)!important;line-height:1.55}

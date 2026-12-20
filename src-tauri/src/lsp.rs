@@ -232,6 +232,7 @@ impl Lsp {
         command: &str,
         args: &[String],
         root: Option<&str>,
+        init_options: Option<Value>,
     ) -> Result<Value, String> {
         if let Some(s) = self.get(language) {
             return Ok(s.capabilities.lock().clone());
@@ -278,7 +279,7 @@ impl Lsp {
             });
         }
         let root_uri = root.map(path_to_uri);
-        let params = json!({
+        let mut params = json!({
             "processId": std::process::id(),
             "clientInfo": {"name": "glyph", "version": env!("CARGO_PKG_VERSION")},
             "rootUri": root_uri,
@@ -296,6 +297,9 @@ impl Lsp {
                 "window": {"workDoneProgress": false}
             }
         });
+        if let Some(o) = init_options {
+            params["initializationOptions"] = o;
+        }
         let init = server.request("initialize", params, Duration::from_secs(30)).map_err(|e| {
             let _ = server.child.lock().kill();
             format!("initialize failed: {e}")

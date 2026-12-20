@@ -251,7 +251,8 @@ bus.on("active", () => { if (vActive && state.active) showVtab(null); });
 function renderTabs() {
   tabsEl.innerHTML = state.order.map(p => {
     const d = state.docs.get(p)!;
-    return `<div class="tab${p === state.active ? " tab--on" : ""}${d.dirty ? " tab--dirty" : ""}" data-path="${esc(p)}" title="${esc(p)}" role="tab"><span class="tab__ic">■</span>${esc(d.name)}<button class="tab__x" aria-label="close"></button></div>`;
+    const side = p !== state.active && ed.panes.some(x => x.path === p && x.view !== ed.view);
+    return `<div class="tab${p === state.active ? " tab--on" : ""}${side ? " tab--side" : ""}${d.dirty ? " tab--dirty" : ""}" data-path="${esc(p)}" title="${esc(p)}" role="tab"><span class="tab__ic">■</span>${esc(d.name)}<button class="tab__x" aria-label="close"></button></div>`;
   }).join("") + vtabs.map(t => `<div class="tab tab--v${t.id === vActive ? " tab--on" : ""}" data-vtab="${esc(t.id)}" role="tab"><span class="tab__ic">⧉</span>${esc(t.name)}<button class="tab__x" aria-label="close"></button></div>`).join("");
   if (vActive) tabsEl.querySelectorAll(".tab:not(.tab--v)").forEach(x => x.classList.remove("tab--on"));
   tabsEl.querySelector(".tab--on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -279,6 +280,7 @@ tabsEl.addEventListener("contextmenu", e => {
   openMenu(e.clientX, e.clientY, [
     { head: basename(p) },
     { label: "close", hint: "ctrl+w", run: () => ed.closeDoc(p) },
+    { label: "open to the side", hint: "ctrl+\\", run: () => ed.split(p) },
     { label: "close others", run: async () => { for (const x of [...state.order]) if (x !== p) await ed.closeDoc(x); } },
     { label: "close all", run: async () => { for (const x of [...state.order]) await ed.closeDoc(x); } },
     { sep: true },
@@ -441,6 +443,10 @@ g("workbench.view.extensions", "extensions", () => { if (cat !== "files") showCa
 g("glyph.lsp.install", "install language server for this file", async () => { const d = state.docs.get(state.active); if (d) { const { installServer } = await import("./lsp"); await installServer(d.language); } }, undefined, "preferences");
 g("glyph.checkForUpdates", "check for updates", () => checkForUpdates(true), undefined, "glyph");
 g("glyph.openExternal", "open link in browser", (url: string) => (inTauri ? openUrl(url) : window.open(url, "_blank")), undefined, "glyph", true);
+g("workbench.action.splitEditor", "split editor", () => ed.split(), "ctrl+\\", "view");
+g("glyph.closeSplit", "close the other side", () => { if (ed.isSplit()) ed.closePane(ed.panes.findIndex(p => p.view !== ed.view)); }, undefined, "view");
+g("workbench.action.focusFirstEditorGroup", "focus left editor", () => ed.focusPane(0, true), "ctrl+1", "view");
+g("workbench.action.focusSecondEditorGroup", "focus right editor", () => (ed.isSplit() ? ed.focusPane(1, true) : ed.split()), "ctrl+2", "view");
 g("workbench.action.findInFiles", "search in files", (text?: string) => {
   if (cat !== "files") showCat("files");
   // start with the selected text, like vs code

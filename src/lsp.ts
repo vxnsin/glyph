@@ -18,7 +18,7 @@ import { toast } from "./ui/overlays";
 // settings page into ~/.glyph/servers; the others come with their toolchain (rustup, go, llvm).
 // settings "lsp.servers" overrides or extends this per language.
 type ServerConf = { command: string; args?: string[]; npm?: string[]; run?: string; via?: string; name?: string };
-const TS = { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript", "typescript-language-server"], name: "TypeScript / JavaScript" };
+const TS = { command: "typescript-language-server", args: ["--stdio"], npm: ["typescript@6", "typescript-language-server"], name: "TypeScript / JavaScript" };
 const CSS_ = { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"], name: "CSS" };
 const JSON_ = { command: "vscode-json-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"], name: "JSON" };
 const CLANGD = { command: "clangd", run: "winget install -e --id LLVM.LLVM", name: "C / C++ (clangd)" };
@@ -144,7 +144,7 @@ export async function ensureServer(language: string) {
   if (!conf?.command) return;
   servers.set(language, "starting");
   bus.emit("lsp", null);
-  const [[found]] = await invoke<[boolean[], string]>("lsp_which", { commands: [conf.command] }).catch(() => [[true], ""] as [boolean[], string]);
+  const [[found], serversDir] = await invoke<[boolean[], string]>("lsp_which", { commands: [conf.command] }).catch(() => [[true], ""] as [boolean[], string]);
   if (!found) {
     servers.set(language, "missing");
     bus.emit("lsp", null);
@@ -152,7 +152,7 @@ export async function ensureServer(language: string) {
     return;
   }
   try {
-    await invoke("lsp_start", { language, command: conf.command, args: conf.args ?? [], root: state.root || null });
+    await invoke("lsp_start", { language, command: conf.command, args: conf.args ?? [], root: state.root || null, initOptions: await initOptions(conf, serversDir) });
     servers.set(language, "running");
     log("lsp", `${conf.command} started for ${language}`);
   } catch (e) {
@@ -166,6 +166,15 @@ export async function ensureServer(language: string) {
 const running = (lang: string) => servers.get(lang) === "running";
 const req = (language: string, method: string, params: unknown) => invoke<any>("lsp_request", { language, method, params });
 const docId = async (path: string) => ({ uri: await invoke<string>("uri_of", { path }) });
+
+/** typescript-language-server needs a typescript package; folders without one use the copy installed next to the server */
+async function initOptions(conf: ServerConf, serversDir: string): Promise<object | null> {
+  if (conf.command !== "typescript-language-server" || !serversDir) return null;
+  const own = state.root && (await invoke<boolean>("path_exists", { path: state.root + "/node_modules/typescript/lib/tsserver.js" }).catch(() => false));
+  if (own) return null;
+  const lib = serversDir.replace(/\\/g, "/") + "/node_modules/typescript/lib";
+  return (await invoke<boolean>("path_exists", { path: lib + "/tsserver.js" }).catch(() => false)) ? { tsserver: { path: lib } } : null;
+}
 
 // ---------- completion ----------
 const KIND: Record<number, string> = { 2: "method", 3: "function", 4: "function", 5: "property", 6: "variable", 7: "class", 8: "interface", 9: "namespace", 10: "property", 13: "enum", 14: "keyword", 15: "text", 21: "constant", 22: "class", 25: "type" };
@@ -182,13 +191,13 @@ function lspItem(it: any, doc: Text, wordFrom: number): Completion & { _from?: n
   return { ...base, apply: text, _from: from };
 }
 
-export function completionSource(path: () => string, language: () => string) {
+export function completionSource(path: (v?: EditorView) => string, language: (v?: EditorView) => string) {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
     const word = ctx.matchBefore(/[\w$-]*$/);
     const prevChar = ctx.state.sliceDoc(ctx.pos - 1, ctx.pos);
     const trigger = /[.:<"'/@]/.test(prevChar) ? prevChar : undefined;
     if (!ctx.explicit && (!word || word.from === word.to) && !trigger) return null;
-    const lang = language(), p = path(), from = word ? word.from : ctx.pos;
+    const lang = language(ctx.view), p = path(ctx.view), from = word ? word.from : ctx.pos;
     const position = posToLsp(ctx.state.doc, ctx.pos);
     const options: Completion[] = [];
     const jobs: Promise<void>[] = [];
@@ -263,9 +272,9 @@ function mdToHtml(md: string) {
   return html;
 }
 
-export function hover(path: () => string, language: () => string) {
+export function hover(path: (v?: EditorView) => string, language: (v?: EditorView) => string) {
   return hoverTooltip(async (view, pos) => {
-    const lang = language(), p = path();
+    const lang = language(view), p = path(view);
     const position = posToLsp(view.state.doc, pos);
     const texts: string[] = [];
     if (running(lang)) {

@@ -19,7 +19,8 @@ The screenshots were taken in the desktop app.
 
 - Opens folders and files, with tabs, a file tree using Material icons, editing, saving and a command palette (`ctrl+shift+p`, `ctrl+p` for files, `:` for a line).
 - Highlights code with TextMate grammars, using the engine VS Code uses. Grammars for more than 30 languages ship with it.
-- Searches across the whole folder (`ctrl+shift+f`) with match case, whole word, regular expressions and include/exclude globs. The search runs in the Rust core and skips `.git`, `node_modules`, `target`, `dist` and binary files.
+- Searches and replaces across the whole folder (`ctrl+shift+f`) with match case, whole word, regular expressions (`$1` in the replacement) and include/exclude globs. The search runs in the Rust core, skips `.git`, `node_modules`, `target`, `dist` and binary files, and reads unsaved text from open files. Replacing changes open files in the editor, where you can undo it, and writes closed files straight to disk.
+- Splits the editor in two (`ctrl+\`, or "open to the side" on a tab). Both sides can show the same file and stay in sync; each side keeps its own undo history.
 - Has a terminal (`` ctrl+` ``) backed by a real pty that runs your default shell.
 - Includes a source control view: changes, staging, commits, pull and push, plus a link to the GitHub repo.
 - Offers IntelliSense through language servers: completion, hover, diagnostics, go to definition and formatting. When you open a file whose server is missing, a popup in the bottom right offers to install it. That popup has install and ignore buttons and a "don't remind me" box, and it can be closed.
@@ -111,7 +112,7 @@ glyph looks for a server on `PATH` first, then in `~/.glyph/servers`. The instal
 
 | Language | Server | Installed with |
 |---|---|---|
-| TypeScript, JavaScript | typescript-language-server | npm |
+| TypeScript, JavaScript | typescript-language-server (with TypeScript 6; a folder's own `typescript` wins if it has one) | npm |
 | HTML / CSS, SCSS, Less / JSON | vscode-langservers-extracted | npm |
 | Python | pyright | npm |
 | YAML | yaml-language-server | npm |
@@ -192,6 +193,7 @@ Anything the shim doesn't implement goes through a proxy. The call returns somet
 | `ctrl+shift+p` | commands (`>`), `:` for go to line |
 | `ctrl+o` | open folder |
 | `ctrl+s` / `ctrl+w` | save / close |
+| `ctrl+\` / `ctrl+1` / `ctrl+2` | split editor / focus left / focus right |
 | `` ctrl+` `` | terminal |
 | `ctrl+b` / `ctrl+j` | sidebar / panel |
 | `ctrl+shift+e` / `ctrl+shift+f` / `ctrl+shift+g` / `ctrl+shift+x` | files / search / source control / extensions |
@@ -205,7 +207,7 @@ Right-click opens glyph's own menu. Shift+right-click gives the native one.
 
 ## Not done yet
 
-- Split editors, replace across files, multi-root workspaces.
+- Multi-root workspaces, more than two editor sides.
 - The API areas marked missing above, `vscode-languageclient` most of all.
 - Semantic highlighting.
 - Code signing for the installer, so Windows SmartScreen doesn't warn on first run.

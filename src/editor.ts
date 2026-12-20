@@ -1,7 +1,8 @@
-// one codemirror view; each open file keeps its own EditorState and the view swaps them.
+// up to two codemirror views (panes, for split editing); each open file keeps its own EditorState and a pane swaps
+// them in. `view` is always the focused pane. a file shown in both panes stays in sync by forwarding changes.
 // every edit is forwarded to the rust core (rope, language servers, extension host).
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars } from "@codemirror/view";
-import { EditorState, EditorSelection, Compartment, type Extension, type ChangeSpec } from "@codemirror/state";
+import { EditorState, EditorSelection, Transaction, Compartment, type Extension, type ChangeSpec } from "@codemirror/state";
 import { history, defaultKeymap, historyKeymap, indentWithTab, toggleComment } from "@codemirror/commands";
 import { searchKeymap, highlightSelectionMatches, search } from "@codemirror/search";
 import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, snippet } from "@codemirror/autocomplete";
@@ -17,6 +18,20 @@ import { toTemplate } from "./snippets";
 import { toast } from "./ui/overlays";
 
 export let view: EditorView;
+
+type Pane = { view: EditorView; path: string; el: HTMLElement };
+export const panes: Pane[] = [];
+let fi = 0;
+let host: HTMLElement;
+const paneOf = (v: EditorView) => panes.find(p => p.view === v);
+export const isSplit = () => panes.length > 1;
+
+/** live state of a document: the focused pane if it shows it, else any pane that does, else the stored state */
+export function stateOf(path: string): EditorState | undefined {
+  if (panes[fi]?.path === path) return panes[fi].view.state;
+  const p = panes.find(p => p.path === path);
+  return p ? p.view.state : state.docs.get(path)?.state;
+}
 const langComp = new Compartment();
 const wrapComp = new Compartment();
 const tabComp = new Compartment();
@@ -39,8 +54,8 @@ const indentFold = foldService.of((st, from) => {
   return end > line.number ? { from: line.to, to: st.doc.line(end).to } : null;
 });
 
-const docPath = () => state.active;
-const docLang = () => state.docs.get(state.active)?.language ?? "plaintext";
+const docPath = (v?: EditorView) => (v && paneOf(v)?.path) || state.active;
+const docLang = (v?: EditorView) => state.docs.get(docPath(v))?.language ?? "plaintext";
 
 function baseExtensions(): Extension[] {
   return [
@@ -54,8 +69,11 @@ function baseExtensions(): Extension[] {
     tabComp.of(tabExt()),
     wrapComp.of(settings.get<string>("editor.wordWrap", "off") === "on" ? EditorView.lineWrapping : []),
     EditorView.updateListener.of(u => {
-      const d = state.docs.get(state.active);
-      if (!d || u.state !== view.state) return;
+      // only the focused pane talks to the core; the other one gets its changes forwarded below
+      const pane = paneOf(u.view);
+      if (!pane || pane !== panes[fi]) return;
+      const d = state.docs.get(pane.path);
+      if (!d || u.state !== u.view.state) return;
       d.state = u.state;
       if (u.docChanged) {
         // codemirror reports positions in the old document; the core applies changes in sequence
@@ -67,6 +85,7 @@ function baseExtensions(): Extension[] {
           delta += insert.length - (toA - fromA);
         });
         void invoke("doc_change", { path: d.path, changes }).catch(e => console.warn(e));
+        for (const o of panes) if (o !== pane && o.path === d.path) o.view.dispatch({ changes: u.changes, annotations: Transaction.addToHistory.of(false) });
         const dirty = u.state.doc.length !== d.savedText.length || u.state.doc.toString() !== d.savedText;
         if (dirty !== d.dirty) { d.dirty = dirty; bus.emit("dirty", d.path); }
       }
@@ -77,6 +96,8 @@ function baseExtensions(): Extension[] {
     }),
     EditorView.domEventHandlers({
       mousedown(e, v) {
+        const i = panes.findIndex(p => p.view === v);
+        if (i >= 0 && i !== fi) focusPane(i);
         if (!(e.ctrlKey || e.metaKey) || e.button !== 0) return false;
         const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
         if (pos == null) return false;
@@ -114,17 +135,89 @@ async function languageExtensions(language: string): Promise<Extension[]> {
   return ext;
 }
 
+function makePane(): Pane {
+  const el = document.createElement("div");
+  el.className = "pane";
+  el.innerHTML = `<div class="pane__hd"><span class="pane__name"></span><button class="pane__x" title="close this side">×</button></div>`;
+  host.querySelector(".panes")!.append(el);
+  const v = new EditorView({ parent: el, state: EditorState.create({ doc: "", extensions: [baseExtensions(), langComp.of([])] }) });
+  v.dom.classList.add("is-hidden");
+  const pane: Pane = { view: v, path: "", el };
+  el.addEventListener("focusin", () => { const i = panes.indexOf(pane); if (i >= 0) focusPane(i); });
+  el.querySelector(".pane__x")!.addEventListener("click", () => closePane(panes.indexOf(pane)));
+  panes.push(pane);
+  return pane;
+}
+
+function paneHeaders() {
+  host.classList.toggle("editors--split", panes.length > 1);
+  panes.forEach((p, i) => {
+    p.el.classList.toggle("pane--on", i === fi);
+    p.el.querySelector(".pane__name")!.textContent = p.path ? basename(p.path) + (state.docs.get(p.path)?.dirty ? " ●" : "") : "empty";
+  });
+}
+
+/** moves focus (and `view`, `state.active`) to pane i */
+export function focusPane(i: number, focusDom = false) {
+  if (!panes[i]) return;
+  if (i !== fi) {
+    const cur = panes[fi], d = state.docs.get(cur.path);
+    if (d) d.state = cur.view.state;
+    fi = i;
+    view = panes[i].view;
+    const p = panes[i].path, d2 = state.docs.get(p);
+    if (d2) d2.state = view.state;
+    state.active = d2 ? p : "";
+    if (d2) { pushDiagnostics(view, p); hostNotify("editor/active", { path: p, selections: selectionsOf(view.state) }); }
+    else hostNotify("editor/active", {});
+    bus.emit("active", state.active);
+  }
+  paneHeaders();
+  if (focusDom) view.focus();
+}
+
+/** split: a second pane showing the current file (or the given one) */
+export async function split(path = state.active) {
+  if (panes.length > 1) {
+    focusPane(fi === 0 ? 1 : 0, true);
+    if (path && path !== state.active) await openDoc(path);
+    return;
+  }
+  const pane = makePane();
+  paneHeaders();
+  focusPane(1);
+  if (path) { pane.view.setState(stateOf(path) ?? state.docs.get(path)!.state); await openDoc(path); }
+}
+
+export function closePane(i: number) {
+  if (panes.length < 2 || i < 0) return;
+  const p = panes[i];
+  if (i === fi) { const d = state.docs.get(p.path); if (d && !panes.some((o, j) => j !== i && o.path === p.path)) d.state = p.view.state; }
+  focusPane(i === 0 ? 1 : 0);
+  panes.splice(i, 1);
+  fi = panes.indexOf(panes.find(x => x.view === view)!);
+  p.view.destroy();
+  p.el.remove();
+  paneHeaders();
+  view.focus();
+}
+
 export function mountEditor(parent: HTMLElement) {
-  view = new EditorView({ parent, state: EditorState.create({ doc: "", extensions: [baseExtensions(), langComp.of([])] }) });
-  view.dom.classList.add("is-hidden");
+  host = parent;
+  const wrap = document.createElement("div");
+  wrap.className = "panes";
+  parent.prepend(wrap);
+  view = makePane().view;
+  paneHeaders();
+  bus.on("dirty", () => paneHeaders());
   bus.on("settings", () => {
-    view.dispatch({ effects: [wrapComp.reconfigure(settings.get<string>("editor.wordWrap", "off") === "on" ? EditorView.lineWrapping : []), tabComp.reconfigure(tabExt())] });
+    for (const { view } of panes) view.dispatch({ effects: [wrapComp.reconfigure(settings.get<string>("editor.wordWrap", "off") === "on" ? EditorView.lineWrapping : []), tabComp.reconfigure(tabExt())] });
     document.documentElement.style.setProperty("--editor-fs", settings.get("editor.fontSize", 13) + "px");
   });
   document.documentElement.style.setProperty("--editor-fs", settings.get("editor.fontSize", 13) + "px");
-  bus.on("diagnostics", (path: string) => { if (path === state.active) pushDiagnostics(view, path); });
+  bus.on("diagnostics", (path: string) => { for (const p of panes) if (p.path === path) pushDiagnostics(p.view, path); });
   // colour ids change with the theme, so the visible lines need new decorations
-  bus.on("theme", () => view.dispatch({ effects: refreshHighlight.of(null) }));
+  bus.on("theme", () => { for (const p of panes) p.view.dispatch({ effects: refreshHighlight.of(null) }); });
 }
 
 export async function openDoc(path: string, opts: { focus?: boolean; selection?: any } = {}) {
@@ -148,11 +241,17 @@ export async function openDoc(path: string, opts: { focus?: boolean; selection?:
 export function activate(path: string) {
   const d = state.docs.get(path);
   if (!d) return;
-  const cur = state.docs.get(state.active);
-  if (cur) cur.state = view.state;
+  const pane = panes[fi];
+  const cur = state.docs.get(pane.path);
+  if (cur && pane.path !== path) cur.state = view.state;
   state.active = path;
-  view.setState(d.state);
+  pane.path = path;
+  // shown on the other side too: start from that live state so both agree
+  const twin = panes.find(p => p !== pane && p.path === path);
+  if (twin && pane.view.state !== twin.view.state) pane.view.setState(twin.view.state);
+  else if (pane.view.state !== d.state) pane.view.setState(d.state);
   view.dom.classList.remove("is-hidden");
+  paneHeaders();
   pushDiagnostics(view, path);
   hostNotify("editor/active", { path, selections: selectionsOf(d.state) });
   bus.emit("active", path);
@@ -171,11 +270,14 @@ export async function closeDoc(path: string, force = false): Promise<boolean> {
   const i = state.order.indexOf(path);
   state.order.splice(i, 1);
   void invoke("doc_close", { path });
-  if (state.active === path) {
+  // a side showing it closes while the split is open; a single pane moves on to the next file
+  for (let j = panes.length - 1; j >= 0 && panes.length > 1; j--) if (panes[j].path === path) closePane(j);
+  if (panes[fi].path === path || state.active === path) {
+    panes[fi].path = "";
     state.active = "";
     const next = state.order[Math.min(i, state.order.length - 1)];
     if (next) activate(next);
-    else { view.dom.classList.add("is-hidden"); bus.emit("active", ""); hostNotify("editor/active", {}); }
+    else { view.dom.classList.add("is-hidden"); paneHeaders(); bus.emit("active", ""); hostNotify("editor/active", {}); }
   }
   bus.emit("docs");
   return true;
@@ -186,7 +288,7 @@ export async function saveDoc(path = state.active): Promise<boolean> {
   if (!d) return false;
   try {
     await invoke("doc_save", { path });
-    d.savedText = (path === state.active ? view.state : d.state).doc.toString();
+    d.savedText = (stateOf(path) ?? d.state).doc.toString();
     d.dirty = false;
     bus.emit("dirty", path);
     if (path === (await import("./core")).settings.path) (await import("./core")).settings.reload(d.savedText);
@@ -203,7 +305,8 @@ export async function applyEdits(path: string, edits: { range: any; text: string
   const d = state.docs.get(path);
   if (!d) return false;
   const isActive = path === state.active;
-  const st = isActive ? view.state : d.state;
+  const shown = !isActive ? panes.find(p => p.path === path) : undefined;
+  const st = isActive ? view.state : shown ? shown.view.state : d.state;
   const changes: ChangeSpec[] = edits.map(e => ({ from: lspToPos(st.doc, e.range.start), to: lspToPos(st.doc, e.range.end), insert: e.text }));
   if (asSnippet && isActive && edits.length === 1) {
     const c = changes[0] as { from: number; to: number; insert: string };
@@ -211,8 +314,9 @@ export async function applyEdits(path: string, edits: { range: any; text: string
     return true;
   }
   if (isActive) { view.dispatch({ changes, userEvent: "input.extension" }); return true; }
-  // background document: update its state and tell the core ourselves
+  // background document (maybe on the unfocused side): update its state and tell the core ourselves
   const tr = st.update({ changes });
+  if (shown) shown.view.dispatch(tr);
   d.state = tr.state;
   const flat: { from: number; to: number; insert: string }[] = [];
   let delta = 0;
@@ -247,18 +351,23 @@ export async function setLanguage(path: string, language: string) {
   if (!d) return;
   d.language = language;
   const ext = await languageExtensions(language);
-  if (path === state.active) view.dispatch({ effects: langComp.reconfigure(ext) });
-  else d.state = d.state.update({ effects: langComp.reconfigure(ext) }).state;
+  reconfigureLang(path, ext);
   void ensureServer(language);
   bus.emit("active", state.active);
+}
+
+function reconfigureLang(path: string, ext: Extension[]) {
+  const d = state.docs.get(path)!;
+  const shown = panes.filter(p => p.path === path);
+  for (const p of shown) p.view.dispatch({ effects: langComp.reconfigure(ext) });
+  if (!shown.length) d.state = d.state.update({ effects: langComp.reconfigure(ext) }).state;
 }
 
 /** re-applies highlighting after grammars or themes changed */
 export async function refreshLanguages() {
   for (const d of state.docs.values()) {
     const ext = await languageExtensions(d.language);
-    if (d.path === state.active) view.dispatch({ effects: langComp.reconfigure(ext) });
-    else d.state = d.state.update({ effects: langComp.reconfigure(ext) }).state;
+    reconfigureLang(d.path, ext);
   }
 }
 

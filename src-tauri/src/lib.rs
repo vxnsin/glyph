@@ -88,11 +88,11 @@ fn doc_rename(docs: State<'_, Docs>, from: String, to: String) {
 // ---------- language servers ----------
 
 #[tauri::command]
-async fn lsp_start(app: AppHandle, language: String, command: String, args: Vec<String>, root: Option<String>) -> Result<Value, String> {
+async fn lsp_start(app: AppHandle, language: String, command: String, args: Vec<String>, root: Option<String>, init_options: Option<Value>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let docs = app.state::<Docs>();
         let lsp = app.state::<Lsp>();
-        lsp.start(app.clone(), &docs, &language, &command, &args, root.as_deref())
+        lsp.start(app.clone(), &docs, &language, &command, &args, root.as_deref(), init_options)
     })
     .await
     .map_err(|e| e.to_string())?

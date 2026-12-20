@@ -108,7 +108,7 @@ async function runSearch() {
     const overrides: Record<string, string> = {};
     for (const d of state.docs.values()) {
       if (!d.dirty || !d.path.startsWith(state.root + "/")) continue;
-      overrides[d.path.slice(state.root.length + 1)] = (d.path === state.active ? ed.view.state.doc : d.state.doc).toString();
+      overrides[d.path.slice(state.root.length + 1)] = (ed.stateOf(d.path) ?? d.state).doc.toString();
     }
     const r = await invoke<Result>("search", { query: { ...query, overrides } });
     if (my !== seq) return;
@@ -175,7 +175,7 @@ async function replaceIn(paths: string[]) {
       const d = state.docs.get(abs);
       if (!d) { onDisk.push(p); continue; }
       // open files change in the editor (undoable, left unsaved), with their current text
-      const text = (abs === state.active ? ed.view.state.doc : d.state.doc).toString();
+      const text = (ed.stateOf(abs) ?? d.state).doc.toString();
       const edits = await invoke<Edit[]>("replace_edits", { query: q, replacement: rep, text });
       if (!edits.length) continue;
       await ed.applyEdits(abs, edits.map(e => ({ range: { start: { line: e.line, character: e.from }, end: { line: e.line, character: e.to } }, text: e.text })));
