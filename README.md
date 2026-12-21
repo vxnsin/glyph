@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>every glyph counts.</b><br>
-  A code editor for Windows with a terminal look. It runs VS Code extensions.
+  A fast code editor for Windows, written in Rust, with a terminal look.
 </p>
 
 <p align="center">
