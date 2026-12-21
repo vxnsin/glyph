@@ -188,10 +188,15 @@ fn settings_write(text: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // the installer calls "glyph.exe --shell-menu on|off" for the explorer menu, then we quit
+    // the installer calls "glyph.exe --shell-menu on|off|pause" for the explorer menu, then we quit
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--shell-menu") {
-        let r = shell::shell_integration(args.get(i + 1).map(String::as_str) != Some("off"));
+        let r = match args.get(i + 1).map(String::as_str) {
+            #[cfg(windows)]
+            Some("pause") => win11menu::pause(),
+            Some("off") => shell::shell_integration(false),
+            _ => shell::shell_integration(true),
+        };
         if let Err(e) = &r {
             eprintln!("{e}");
         }
