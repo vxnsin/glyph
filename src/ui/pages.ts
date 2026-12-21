@@ -38,6 +38,9 @@ const BASE: Section[] = [
     ] },
     { key: "files.autoSaveDelay", label: "pause before saving (ms)", kind: "number", def: 1000, min: 100, max: 60000, hint: "only for \"after a short pause\"" },
   ] },
+  { id: "statusbar", title: "status bar", fields: [
+    { key: "workbench.statusBar.visible", label: "show the status bar", kind: "bool", def: true, hint: "right-click the status bar to pick which items it shows" },
+  ] },
   { id: "terminal", title: "terminal", fields: [
     { key: "terminal.integrated.shell", label: "shell", kind: "text", def: "", placeholder: "pwsh / powershell.exe / bash …", hint: "empty picks pwsh, then powershell" },
   ] },
@@ -86,7 +89,7 @@ function extSections(): Section[] {
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
 
-function field(f: Field) {
+function field(f: Field, section = "") {
   const v = settings.get<any>(f.key, f.def);
   let input = "";
   if (f.kind === "select") {
@@ -99,7 +102,7 @@ function field(f: Field) {
   if (f.kind === "text") input = `<input class="mo-input" value="${esc(String(v ?? ""))}" placeholder="${esc((f as any).placeholder ?? "")}" data-set="${esc(f.key)}" spellcheck="false">`;
   if (f.kind === "json") input = `<textarea class="mo-input st__json" data-set="${esc(f.key)}" data-json spellcheck="false" rows="${Math.min(6, JSON.stringify(v, null, 1)?.split("\n").length ?? 1)}">${esc(JSON.stringify(v, null, 1) ?? "")}</textarea>`;
   const changed = JSON.stringify(v) !== JSON.stringify(f.def);
-  return `<label class="st__row" data-search="${esc((f.label + " " + f.key + " " + (f.hint ?? "")).toLowerCase())}"><span class="st__l">${esc(f.label)}${changed ? `<i class="st__mod" title="changed">●</i>` : ""}<span class="st__k">${esc(f.key)}</span>${f.hint ? `<span class="st__h">${esc(f.hint)}</span>` : ""}</span>${input}</label>`;
+  return `<label class="st__row" data-search="${esc((section + " " + f.label + " " + f.key + " " + (f.hint ?? "") + (f.kind === "select" ? " " + f.options().map(o => o.l).join(" ") : "")).toLowerCase())}"><span class="st__l">${esc(f.label)}${changed ? `<i class="st__mod" title="changed">●</i>` : ""}<span class="st__k">${esc(f.key)}</span>${f.hint ? `<span class="st__h">${esc(f.hint)}</span>` : ""}</span>${input}</label>`;
 }
 
 // ---------- updates ----------
@@ -158,20 +161,31 @@ export function renderSettingsPage(el: HTMLElement, focus?: string) {
     <nav class="st__nav">${nav.map(([id, t]) => id === "-" ? `<div class="st__navhd">${esc(t)}</div>` : `<button data-go="${esc(id)}">${esc(t)}</button>`).join("")}</nav>
     <div class="st__main">
       <div class="st__top"><span class="mo-a">›</span><input class="mo-input st__q" placeholder="search settings" value="${esc(filter)}" spellcheck="false"><button class="mo-btn mo-btn--sm mo-btn--ghost" data-cmd="workbench.action.openSettingsJson">settings.json</button></div>
-      ${sections.map(s => `<section class="st__sec" id="st-${esc(s.id)}"><div class="pg__hd">${esc(s.title)}${s.sub ? ` <span class="st__k">${esc(s.sub)}</span>` : ""}</div>${s.extra ? s.extra() : ""}${s.fields.map(field).join("")}</section>`).join("")}
+      ${sections.map(s => `<section class="st__sec" id="st-${esc(s.id)}"><div class="pg__hd">${esc(s.title)}${s.sub ? ` <span class="st__k">${esc(s.sub)}</span>` : ""}</div>${s.extra ? s.extra() : ""}${s.fields.map(f => field(f, s.title)).join("")}</section>`).join("")}
       <section class="st__sec" id="st-lsp"><div class="pg__hd">language servers</div>
         <p class="st__h" style="margin:0 0 8px" data-search="language servers lsp completion hover diagnostics">completion, hover, errors and go to definition. a server starts when you open a file of its language. installed servers live in ~/.glyph/servers.</p>
         ${serversHtml()}</section>
+      <p class="st__h st__none" hidden>no setting matches. try fewer words, or open settings.json.</p>
       <p class="st__h st__path">${esc(settings.path)}</p>
       <footer class="st__foot"><button data-url="https://vensin.dev">made with <span class="mo-a">♥</span> by vensin</button><span>glyph v${esc(APP.version)}</span></footer>
     </div>
   </div>`;
   const main = el.querySelector<HTMLElement>(".st__main")!;
   const q = el.querySelector<HTMLInputElement>(".st__q")!;
+  // every word has to match somewhere: "auto save" finds files.autoSave, "terminal shell" the shell field
   const applyFilter = () => {
-    const f = filter.toLowerCase();
-    main.querySelectorAll<HTMLElement>("[data-search]").forEach(r => (r.style.display = !f || r.dataset.search!.includes(f) ? "" : "none"));
-    main.querySelectorAll<HTMLElement>(".st__sec").forEach(s => (s.style.display = !f || s.querySelector("[data-search]:not([style*='none'])") ? "" : "none"));
+    const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (t: string) => words.every(w => t.includes(w) || t.replace(/[.\s]/g, "").includes(w));
+    let any = !words.length;
+    main.querySelectorAll<HTMLElement>("[data-search]").forEach(r => { const ok = !words.length || hit(r.dataset.search!); r.style.display = ok ? "" : "none"; any ||= ok; });
+    main.querySelectorAll<HTMLElement>(".st__sec").forEach(s => {
+      const ok = !words.length || !!s.querySelector("[data-search]:not([style*='none'])") || hit(s.querySelector(".pg__hd")?.textContent?.toLowerCase() ?? "");
+      if (ok && words.length) s.querySelectorAll<HTMLElement>("[data-search]").forEach(r => { if (hit(s.querySelector(".pg__hd")?.textContent?.toLowerCase() ?? "")) r.style.display = ""; });
+      s.style.display = ok ? "" : "none";
+      any ||= ok;
+      el.querySelector<HTMLElement>(`[data-go="${CSS.escape(s.id.slice(3))}"]`)?.classList.toggle("st__nav--dim", !ok);
+    });
+    main.querySelector<HTMLElement>(".st__none")!.hidden = any;
   };
   q.oninput = () => { filter = q.value; applyFilter(); };
   applyFilter();
@@ -203,7 +217,11 @@ export function renderSettingsPage(el: HTMLElement, focus?: string) {
       invoke("shell_integration", { enable: want }).then(() => { shellOn = want; t.outerHTML = shellBtn(); toast(want ? "added to the explorer menu" : "removed from the explorer menu", "ok"); }).catch(err => toast(String(err), "err", 5000));
     }
   };
-  el.onkeydown = e => e.stopPropagation();
+  el.onkeydown = e => {
+    e.stopPropagation();
+    if (e.ctrlKey && e.key === "f") { e.preventDefault(); q.focus(); q.select(); }
+    if (e.key === "Escape" && document.activeElement === q && q.value) { q.value = filter = ""; applyFilter(); }
+  };
   bindServers(el);
   bus.emit("lsp:status");
   if (focus) requestAnimationFrame(() => main.querySelector(`#st-${CSS.escape(focus)}`)?.scrollIntoView({ block: "start" }));

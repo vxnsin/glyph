@@ -17,7 +17,7 @@ import { diagnostics } from "./lsp";
 import { mountTree, refresh as refreshTree, collapseAll } from "./ui/tree";
 import { mountTerminal, newTerminal, focusTerminal, kill as killTerminal, sendTo, terminalCount } from "./ui/terminal";
 import { mountExtensions, installVsixDialog, installFromOpenVsx } from "./ui/extview";
-import { mountStatusbar } from "./ui/statusbar";
+import { mountStatusbar, toggleStatusbar } from "./ui/statusbar";
 import { openMenu, toast } from "./ui/overlays";
 import { palette } from "./ui/palette";
 import { channels, render as renderOutput, shownChannel, show as showOutput, log } from "./ui/output";
@@ -444,6 +444,7 @@ g("workbench.action.files.openFile", "open file…", async () => {
   if (f) await ed.openDoc(String(f).replace(/\\/g, "/"));
 }, undefined, "file");
 g("workbench.action.files.save", "save", () => ed.saveDoc(), "ctrl+s", "file");
+g("workbench.action.toggleStatusbarVisibility", "toggle status bar", () => toggleStatusbar(), undefined, "view");
 g("workbench.action.toggleAutoSave", "toggle auto save", () => toggleAutoSave(), undefined, "file");
 g("workbench.action.files.saveAll", "save all", async () => { for (const p of state.order) if (state.docs.get(p)?.dirty) await ed.saveDoc(p); }, "ctrl+alt+s", "file");
 g("workbench.action.closeActiveEditor", "close editor", () => state.active && ed.closeDoc(state.active), "ctrl+w", "view");

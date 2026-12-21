@@ -8,6 +8,8 @@ button{font:inherit;color:inherit}
 :focus-visible{outline:1px solid var(--mo-accent);outline-offset:-1px}
 
 #app{display:grid;grid-template-rows:30px 1fr 24px;height:100vh;position:relative}
+#app.sb-off{grid-template-rows:30px 1fr 0}
+#app.sb-off .sb{display:none}
 
 /* ---------- title bar: the terminal-window strip from the site ---------- */
 .tb{display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--mo-line);font-size:11px;color:var(--mo-faint);user-select:none;
@@ -407,6 +409,7 @@ button.sb__it:hover{color:var(--mo-strong);background:var(--mo-g1)}
 .xp__side li::before{content:'› ';color:var(--mo-accent)}
 
 /* ---------- settings ---------- */
+.st__nav--dim{opacity:.35}
 .st{display:grid;grid-template-columns:190px 1fr;grid-template-rows:100%;height:100%}
 .page[data-page=settings]{overflow:hidden}
 .st__nav{border-right:1px solid var(--mo-line);padding:18px 0;overflow:auto;position:sticky;top:0;max-height:100%}
