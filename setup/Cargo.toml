@@ -1,6 +1,6 @@
 [package]
 name = "glyph-setup"
-version = "0.1.0"
+version = "0.2.0"
 description = "Installer and uninstaller for glyph"
 edition = "2021"
 license = "MIT"
