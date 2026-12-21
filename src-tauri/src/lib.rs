@@ -262,6 +262,8 @@ pub fn run() {
             viewer::archive_list,
             viewer::archive_read,
             viewer::exe_info,
+            viewer::archive_extract,
+            viewer::archive_cancel,
             git::git,
             doc_open,
             doc_change,

@@ -1413,6 +1413,7 @@ dependencies = [
  "dirs 5.0.1",
  "discord-rich-presence",
  "drag",
+ "flate2",
  "parking_lot",
  "portable-pty",
  "regex",
@@ -1582,6 +1583,12 @@ dependencies = [
  "http-body",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "http-range"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "094497de5e699d605388519b2b6f00ee17bd079043eb6de017d17e62ebcb701b"
 
 [[package]]
 name = "httparse"
@@ -3754,6 +3761,7 @@ dependencies = [
  "gtk",
  "heck",
  "http",
+ "http-range",
  "jni 0.21.1",
  "libc",
  "log",

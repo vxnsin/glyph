@@ -2,9 +2,10 @@
 
 use serde::Serialize;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
-use tauri::{AppHandle, Manager};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Serialize)]
 pub struct Probe {
@@ -102,9 +103,13 @@ enum Kind {
     TarGz,
 }
 
+fn open(path: &str) -> Result<File, String> {
+    File::open(path).map_err(|e| format!("{path}: {e}"))
+}
+
 fn kind_of(path: &str) -> Result<Kind, String> {
     let mut head = [0u8; 512];
-    let n = read_full(&mut File::open(path).map_err(|e| format!("{path}: {e}"))?, &mut head).map_err(|e| e.to_string())?;
+    let n = read_full(&mut open(path)?, &mut head).map_err(|e| e.to_string())?;
     match magic(&head[..n]) {
         Some("zip") => Ok(Kind::Zip),
         Some("tar") => Ok(Kind::Tar),
@@ -113,13 +118,27 @@ fn kind_of(path: &str) -> Result<Kind, String> {
     }
 }
 
+fn tar_reader(path: &str, gz: bool) -> Result<Box<dyn Read>, String> {
+    let f = std::io::BufReader::new(open(path)?);
+    Ok(if gz { Box::new(flate2::read::GzDecoder::new(f)) } else { Box::new(f) })
+}
 
 #[tauri::command]
 pub async fn archive_list(path: String) -> Result<Vec<ArcEntry>, String> {
-    tauri::async_runtime::spawn_blocking(move || match kind_of(&path)? {
-        Kind::Zip => zip_list(&path),
-        Kind::Tar => tar_walk(File::open(&path).map_err(|e| e.to_string())?, None).map(|r| r.0),
-        Kind::TarGz => tar_walk(flate2::read::GzDecoder::new(File::open(&path).map_err(|e| e.to_string())?), None).map(|r| r.0),
+    tauri::async_runtime::spawn_blocking(move || {
+        let gz = match kind_of(&path)? {
+            Kind::Zip => return zip_list(&path),
+            k => matches!(k, Kind::TarGz),
+        };
+        let mut out = Vec::new();
+        tar_each(tar_reader(&path, gz)?, |e, _| {
+            if matches!(e.flag, 0 | b'0' | b'5' | b'7') {
+                let dir = e.dir();
+                out.push(ArcEntry { name: e.name.clone(), size: if dir { 0 } else { e.size }, date: String::new(), mtime: Some(e.mtime).filter(|&t| t > 0), dir });
+            }
+            Ok(out.len() < MAX_ENTRIES)
+        })?;
+        Ok(out)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -131,15 +150,26 @@ pub async fn archive_read(path: String, entry: String, limit: u64) -> Result<tau
     tauri::async_runtime::spawn_blocking(move || {
         let (mut bytes, total) = match kind_of(&path)? {
             Kind::Zip => {
-                let mut z = zip::ZipArchive::new(File::open(&path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                let mut z = zip::ZipArchive::new(open(&path)?).map_err(|e| e.to_string())?;
                 let f = z.by_name(&entry).map_err(|e| format!("{entry}: {e}"))?;
                 let total = f.size();
                 let mut out = Vec::new();
                 f.take(limit).read_to_end(&mut out).map_err(|e| e.to_string())?;
                 (out, total)
             }
-            Kind::Tar => tar_walk(File::open(&path).map_err(|e| e.to_string())?, Some((&entry, limit)))?.1.ok_or("entry not found")?,
-            Kind::TarGz => tar_walk(flate2::read::GzDecoder::new(File::open(&path).map_err(|e| e.to_string())?), Some((&entry, limit)))?.1.ok_or("entry not found")?,
+            k => {
+                let mut hit = None;
+                tar_each(tar_reader(&path, matches!(k, Kind::TarGz))?, |e, data| {
+                    if e.name != entry {
+                        return Ok(true);
+                    }
+                    let mut v = Vec::new();
+                    data.take(limit).read_to_end(&mut v).map_err(|e| e.to_string())?;
+                    hit = Some((v, e.size));
+                    Ok(false)
+                })?;
+                hit.ok_or("entry not found")?
+            }
         };
         bytes.push(u8::from(total > bytes.len() as u64));
         Ok(tauri::ipc::Response::new(bytes))
@@ -149,7 +179,7 @@ pub async fn archive_read(path: String, entry: String, limit: u64) -> Result<tau
 }
 
 fn zip_list(path: &str) -> Result<Vec<ArcEntry>, String> {
-    let mut z = zip::ZipArchive::new(File::open(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let mut z = zip::ZipArchive::new(open(path)?).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(z.len().min(MAX_ENTRIES));
     for i in 0..z.len().min(MAX_ENTRIES) {
         let Ok(f) = z.by_index_raw(i) else { continue };
@@ -176,26 +206,39 @@ fn cstr(b: &[u8]) -> String {
     String::from_utf8_lossy(&b[..end]).into_owned()
 }
 
-/// streams through a tar: lists every entry, or stops at `want` and returns its bytes
-fn tar_walk(mut r: impl Read, want: Option<(&str, u64)>) -> Result<(Vec<ArcEntry>, Option<(Vec<u8>, u64)>), String> {
-    let mut out = Vec::new();
+struct TarEntry {
+    name: String,
+    size: u64,
+    mtime: u64,
+    flag: u8,
+}
+
+impl TarEntry {
+    fn dir(&self) -> bool {
+        self.flag == b'5' || self.name.ends_with('/')
+    }
+}
+
+/// streams through a tar and hands each entry with its data to `visit`, which returns false to stop
+fn tar_each(mut r: impl Read, mut visit: impl FnMut(&TarEntry, &mut dyn Read) -> Result<bool, String>) -> Result<(), String> {
     let mut long_name: Option<String> = None;
     let mut hdr = [0u8; 512];
+    let sink = &mut std::io::sink();
     loop {
         if read_full(&mut r, &mut hdr).map_err(|e| e.to_string())? < 512 || hdr.iter().all(|&c| c == 0) {
-            break;
+            return Ok(());
         }
         let sum: u64 = hdr.iter().enumerate().map(|(i, &c)| if (148..156).contains(&i) { 32 } else { u64::from(c) }).sum();
         if sum != octal(&hdr[148..156]) {
             return Err("not a tar archive".into());
         }
         let size = octal(&hdr[124..136]);
-        let padded = size.div_ceil(512) * 512;
+        let pad = size.div_ceil(512) * 512 - size;
         let flag = hdr[156];
         if flag == b'L' || flag == b'x' {
             let mut data = Vec::new();
-            (&mut r).take(padded).read_to_end(&mut data).map_err(|e| e.to_string())?;
-            data.truncate(size as usize);
+            (&mut r).take(size).read_to_end(&mut data).map_err(|e| e.to_string())?;
+            std::io::copy(&mut (&mut r).take(pad), sink).map_err(|e| e.to_string())?;
             long_name = if flag == b'L' {
                 Some(cstr(&data))
             } else {
@@ -213,19 +256,196 @@ fn tar_walk(mut r: impl Read, want: Option<(&str, u64)>) -> Result<(Vec<ArcEntry
         if let Some(n) = long_name.take() {
             name = n;
         }
-        let dir = flag == b'5' || name.ends_with('/');
-        if let Some((entry, limit)) = want {
-            if name == entry {
-                let mut data = Vec::new();
-                (&mut r).take(size.min(limit)).read_to_end(&mut data).map_err(|e| e.to_string())?;
-                return Ok((out, Some((data, size))));
-            }
-        } else if out.len() < MAX_ENTRIES && matches!(flag, 0 | b'0' | b'5' | b'7') {
-            out.push(ArcEntry { name, size: if dir { 0 } else { size }, date: String::new(), mtime: Some(octal(&hdr[136..148])).filter(|&t| t > 0), dir });
+        let e = TarEntry { name, size, mtime: octal(&hdr[136..148]), flag };
+        let mut data = (&mut r).take(size);
+        if !visit(&e, &mut data)? {
+            return Ok(());
         }
-        std::io::copy(&mut (&mut r).take(padded), &mut std::io::sink()).map_err(|e| e.to_string())?;
+        std::io::copy(&mut data, sink).map_err(|e| e.to_string())?;
+        std::io::copy(&mut (&mut r).take(pad), sink).map_err(|e| e.to_string())?;
     }
-    Ok((out, None))
+}
+
+// ---------- extracting ----------
+
+/// entry name with forward slashes and without a leading ./ or /
+fn clean(name: &str) -> String {
+    let n = name.replace('\\', "/");
+    let mut s = n.as_str();
+    loop {
+        let t = s.trim_start_matches('/').trim_start_matches("./");
+        if t == s {
+            return s.to_string();
+        }
+        s = t;
+    }
+}
+
+/// where an entry lands under `dest`; None for names that would leave it (zip slip) or carry a drive
+fn target(dest: &Path, rel: &str) -> Option<PathBuf> {
+    let mut out = dest.to_path_buf();
+    let mut any = false;
+    for part in rel.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => return None,
+            p if p.contains(':') || p.contains('\0') => return None,
+            p => {
+                out.push(p);
+                any = true;
+            }
+        }
+    }
+    any.then_some(out)
+}
+
+#[derive(Serialize, Clone)]
+struct Progress {
+    id: u32,
+    files: u64,
+    bytes: u64,
+}
+
+#[derive(Serialize, Default)]
+pub struct Extracted {
+    files: u64,
+    /// already there, left alone
+    existing: Vec<String>,
+    /// names that point outside the target folder, and links
+    refused: Vec<String>,
+}
+
+static CANCELLED: parking_lot::Mutex<Vec<u32>> = parking_lot::Mutex::new(Vec::new());
+
+struct Job<'a> {
+    app: &'a AppHandle,
+    id: u32,
+    dest: PathBuf,
+    only: Option<String>,
+    strip: String,
+    done: Extracted,
+    bytes: u64,
+    last: Instant,
+}
+
+impl Job<'_> {
+    /// None when the entry is not part of the selection, Some(None) when it is but may not be written
+    fn pick(&mut self, name: &str) -> Option<Option<PathBuf>> {
+        let n = clean(name);
+        let wanted = match &self.only {
+            None => true,
+            Some(o) if o.ends_with('/') => n.starts_with(o.as_str()),
+            Some(o) => n == *o,
+        };
+        if !wanted {
+            return None;
+        }
+        let t = n.strip_prefix(self.strip.as_str()).and_then(|rel| target(&self.dest, rel));
+        if t.is_none() && !n.trim_end_matches('/').is_empty() {
+            self.refuse(name);
+        }
+        Some(t)
+    }
+
+    fn refuse(&mut self, name: &str) {
+        if self.done.refused.len() < 50 {
+            self.done.refused.push(name.to_string());
+        }
+    }
+
+    fn write(&mut self, to: &Path, dir: bool, mut data: impl Read) -> Result<(), String> {
+        if dir {
+            return std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()));
+        }
+        if let Some(p) = to.parent() {
+            std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(to) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if self.done.existing.len() < 50 {
+                    self.done.existing.push(to.to_string_lossy().replace('\\', "/"));
+                }
+                return Ok(());
+            }
+            Err(e) => return Err(format!("{}: {e}", to.display())),
+        };
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = data.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            f.write_all(&buf[..n]).map_err(|e| format!("{}: {e}", to.display()))?;
+            self.bytes += n as u64;
+            self.tick()?;
+        }
+        self.done.files += 1;
+        self.tick()
+    }
+
+    fn tick(&mut self) -> Result<(), String> {
+        if CANCELLED.lock().contains(&self.id) {
+            return Err("cancelled".into());
+        }
+        if self.last.elapsed() >= Duration::from_millis(100) {
+            self.last = Instant::now();
+            let _ = self.app.emit("glyph://extract", Progress { id: self.id, files: self.done.files, bytes: self.bytes });
+        }
+        Ok(())
+    }
+}
+
+/// unpacks the archive, or only `only` (an entry, or a folder ending in /), into `dest`.
+/// a picked entry lands directly in `dest`, without the folders above it.
+#[tauri::command]
+pub async fn archive_extract(app: AppHandle, id: u32, path: String, dest: String, only: Option<String>) -> Result<Extracted, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let only = only.map(|o| clean(&o));
+        let strip = only.as_deref().and_then(|o| o.trim_end_matches('/').rsplit_once('/')).map(|(p, _)| format!("{p}/")).unwrap_or_default();
+        let mut job = Job { app: &app, id, dest: PathBuf::from(&dest), only, strip, done: Extracted::default(), bytes: 0, last: Instant::now() };
+        std::fs::create_dir_all(&job.dest).map_err(|e| format!("{dest}: {e}"))?;
+        let r = match kind_of(&path)? {
+            Kind::Zip => {
+                let mut z = zip::ZipArchive::new(open(&path)?).map_err(|e| e.to_string())?;
+                (0..z.len()).try_for_each(|i| {
+                    let f = z.by_index(i).map_err(|e| e.to_string())?;
+                    let name = f.name().to_string();
+                    let Some(to) = job.pick(&name) else { return Ok(()) };
+                    if f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
+                        job.refuse(&name);
+                        return Ok(());
+                    }
+                    match to {
+                        Some(to) => {
+                            let dir = f.is_dir();
+                            job.write(&to, dir, f)
+                        }
+                        None => Ok(()),
+                    }
+                })
+            }
+            k => tar_each(tar_reader(&path, matches!(k, Kind::TarGz))?, |e, data| {
+                let Some(to) = job.pick(&e.name) else { return Ok(true) };
+                match (to, e.flag) {
+                    (Some(to), 0 | b'0' | b'5' | b'7') => job.write(&to, e.dir(), data)?,
+                    (_, b'1' | b'2') => job.refuse(&e.name),
+                    _ => {}
+                }
+                Ok(true)
+            }),
+        };
+        let _ = app.emit("glyph://extract", Progress { id, files: job.done.files, bytes: job.bytes });
+        CANCELLED.lock().retain(|&c| c != id);
+        r.map(|_| job.done)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn archive_cancel(id: u32) {
+    CANCELLED.lock().push(id);
 }
 
 // ---------- executables ----------
@@ -402,12 +622,38 @@ mod tests {
             t.resize(t.len().div_ceil(512) * 512, 0);
         }
         t.extend_from_slice(&[0u8; 1024]);
-        let (list, _) = tar_walk(&t[..], None).unwrap();
-        assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["a/b.txt", "c.txt"]);
-        assert_eq!(list[0].size, 8);
-        assert_eq!(list[0].mtime, Some(1_700_000_000));
-        let (_, hit) = tar_walk(&t[..], Some(("c.txt", 100))).unwrap();
-        assert_eq!(hit.unwrap().0, b"x");
+        let mut seen = Vec::new();
+        tar_each(&t[..], |e, data| {
+            let mut body = String::new();
+            data.read_to_string(&mut body).unwrap();
+            seen.push((e.name.clone(), e.size, e.mtime, body));
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(seen[0], ("a/b.txt".into(), 8, 1_700_000_000, "hi there".into()));
+        assert_eq!(seen[1].0, "c.txt");
+        assert_eq!(seen[1].3, "x");
+        // stopping early leaves the rest unread
+        let mut n = 0;
+        tar_each(&t[..], |_, _| {
+            n += 1;
+            Ok(false)
+        })
+        .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn zip_slip() {
+        let d = Path::new("/out");
+        assert_eq!(target(d, "a/b.txt"), Some(d.join("a").join("b.txt")));
+        assert_eq!(target(d, "../evil"), None);
+        assert_eq!(target(d, "a/../../evil"), None);
+        assert_eq!(target(d, "C:/Windows/evil"), None);
+        assert_eq!(target(d, "./"), None);
+        assert_eq!(clean("./src\\main.rs"), "src/main.rs");
+        assert_eq!(clean("/abs/x"), "abs/x");
+        assert_eq!(clean("././a"), "a");
     }
 
     #[test]

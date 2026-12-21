@@ -36,6 +36,7 @@ import { mountSearch, focusSearch } from "./ui/search";
 import { dragOut, externalItems } from "./ui/external";
 import { startAutoSave, toggleAutoSave } from "./autosave";
 import { renderViewer, viewerIcon, viewerKind } from "./ui/viewers";
+import { mountSvgPreview, togglePreview } from "./ui/svgpreview";
 
 const LOGO = [
   " ██████  ██      ██    ██ ██████  ██   ██",
@@ -256,10 +257,10 @@ function showVtab(key: string | null) {
   renderTabs();
 }
 /** opens a file: a viewer tab for images, media, archives and other binaries, the editor for text */
-async function openFile(path: string, asText = false) {
+async function openFile(path: string, mode: "auto" | "text" | "viewer" = "auto") {
   path = path.replace(/\\/g, "/");
   const key = "view:" + path;
-  if (!asText && !state.docs.has(path)) {
+  if (mode === "viewer" || (mode === "auto" && !state.docs.has(path))) {
     if (vtabs.some(t => t.id === key)) return showVtab(key);
     const kind = await viewerKind(path);
     if (kind) {
@@ -268,7 +269,8 @@ async function openFile(path: string, asText = false) {
       $(".vpages").append(el);
       const t = { id: key, name: basename(path), el, path, icon: viewerIcon(kind), dispose: undefined as undefined | (() => void) };
       vtabs.push(t);
-      t.dispose = renderViewer(el, path, kind, () => { closeVtab(key); void openFile(path, true); });
+      // an svg goes to the editor with the live preview next to it
+      t.dispose = renderViewer(el, path, kind, () => { closeVtab(key); void openFile(path, "text").then(() => togglePreview(true, path)); });
       return showVtab(key);
     }
   }
@@ -333,7 +335,7 @@ tabsEl.addEventListener("contextmenu", e => {
       { head: vtabs.find(t => t.id === key)?.name ?? "" },
       { label: "close", hint: "ctrl+w", run: () => closeVtab(key) },
       { label: "close all viewers", run: () => { for (const t of [...vtabs]) closeVtab(t.id); } },
-      ...(vp ? [{ sep: true as const }, { label: "open as text", run: () => { closeVtab(key); void openFile(vp, true); } }, { label: "copy path", run: () => navigator.clipboard.writeText(vp) }, ...externalItems(vp, false)] : []),
+      ...(vp ? [{ sep: true as const }, { label: "open as text", run: () => { closeVtab(key); void openFile(vp, "text"); } }, { label: "copy path", run: () => navigator.clipboard.writeText(vp) }, ...externalItems(vp, false)] : []),
     ]);
     return;
   }
@@ -494,6 +496,7 @@ g("workbench.action.files.save", "save", () => ed.saveDoc(), "ctrl+s", "file");
 g("workbench.action.toggleStatusbarVisibility", "toggle status bar", () => toggleStatusbar(), undefined, "view");
 g("workbench.action.toggleAutoSave", "toggle auto save", () => toggleAutoSave(), undefined, "file");
 g("workbench.action.files.saveAll", "save all", async () => { for (const p of state.order) if (state.docs.get(p)?.dirty) await ed.saveDoc(p); }, "ctrl+alt+s", "file");
+g("glyph.svg.preview", "toggle svg preview", () => togglePreview(), "ctrl+k v", "view");
 g("workbench.action.closeActiveEditor", "close editor", () => (vActive ? closeVtab(vActive) : state.active && ed.closeDoc(state.active)), "ctrl+w", "view");
 g("workbench.action.closeAllEditors", "close all editors", async () => { for (const p of [...state.order]) await ed.closeDoc(p); }, undefined, "view");
 g("workbench.action.quickOpen", "go to file", () => palette({ mode: "files", placeholder: "file name" }), "ctrl+p", "go");
@@ -648,6 +651,7 @@ async function boot() {
   currentIcons = settings.get<string>("workbench.iconTheme", "material-icon-theme");
   await loadIconTheme();
   ed.mountEditor($(".editors"));
+  mountSvgPreview($(".editors"), p => void openFile(p, "viewer"));
   await mountTree($("[data-view=files]"));
   mountExtensions($("[data-view=ext]"));
   mountGit($("[data-view=git]"));

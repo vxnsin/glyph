@@ -3,11 +3,13 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
-import { invoke, inTauri } from "../ipc";
-import { basename, context, esc } from "../core";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { invoke, inTauri, listen } from "../ipc";
+import { basename, context, dirname, esc } from "../core";
 import { languageFor } from "../contrib";
 import { grammarFor, textmateHighlight } from "../textmate";
-import { ask, toast } from "./overlays";
+import { ask, openMenu, toast } from "./overlays";
+import { refresh as refreshTree } from "./tree";
 import { openExternal, reveal } from "./external";
 
 export type ViewKind = "image" | "audio" | "video" | "archive" | "exe" | "binary";
@@ -261,16 +263,16 @@ async function media(ctx: Ctx, kind: "audio" | "video") {
 
 // ---------- archives ----------
 
-type Node = { name: string; path: string; dir: boolean; size: number; date: string; kids: Map<string, Node> };
+type Node = { name: string; path: string; rel: string; dir: boolean; size: number; date: string; kids: Map<string, Node> };
 const MAX_ROWS = 5000;
 const PREVIEW_TEXT = 2 << 20, PREVIEW_IMAGE = 32 << 20;
 const IMAGE_MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", ico: "image/x-icon", svg: "image/svg+xml", avif: "image/avif" };
 
 async function archive(ctx: Ctx) {
-  const body = shell(ctx, esc(fmtSize(ctx.probe.size)), btn("system", "open with system app") + btn("reveal", revealLabel),
+  const body = shell(ctx, esc(fmtSize(ctx.probe.size)), `<span class="ar__prog" hidden><i></i><em></em><button class="mo-btn mo-btn--sm mo-btn--ghost" data-v="cancel">cancel</button></span>` + btn("here", "extract here", "unpack into a folder next to the archive") + btn("to", "extract to…") + btn("system", "open with system app") + btn("reveal", revealLabel),
     `<div class="ar"><div class="ar__list"><div class="ar__hd"><span>name</span><span>size</span><span>modified</span></div><div class="ar__rows"><div class="vw__msg">reading<span class="mo-cur">█</span></div></div></div><div class="ar__pv" hidden></div></div>`);
   const entries = await invoke<Entry[]>("archive_list", { path: ctx.path });
-  const root: Node = { name: "", path: "", dir: true, size: 0, date: "", kids: new Map() };
+  const root: Node = { name: "", path: "", rel: "", dir: true, size: 0, date: "", kids: new Map() };
   let files = 0, total = 0;
   for (const e of entries) {
     // windows powershell writes zips with backslashes, tar often starts paths with ./
@@ -280,7 +282,7 @@ async function archive(ctx: Ctx) {
     parts.forEach((part, i) => {
       const last = i === parts.length - 1;
       let k = n.kids.get(part);
-      if (!k) { k = { name: part, path: parts.slice(0, i + 1).join("/") + (last && !e.dir ? "" : "/"), dir: !last || e.dir, size: 0, date: "", kids: new Map() }; n.kids.set(part, k); }
+      if (!k) { const rel = parts.slice(0, i + 1).join("/") + (last && !e.dir ? "" : "/"); k = { name: part, path: rel, rel, dir: !last || e.dir, size: 0, date: "", kids: new Map() }; n.kids.set(part, k); }
       if (last) { k.date = e.date || fmtDate(e.mtime); if (!e.dir) { k.size = e.size; k.path = e.name; files++; total += e.size; } }
       n = k;
     });
@@ -308,7 +310,7 @@ async function archive(ctx: Ctx) {
     clearPv();
     pv.hidden = false;
     const ext = extOf(n.name), mime = IMAGE_MIME[ext];
-    const head = `<div class="ar__pvhd"><b>${esc(n.path)}</b><span>${esc(fmtSize(n.size))}</span><button class="mo-btn mo-btn--sm mo-btn--ghost ar__x" title="close preview">×</button></div>`;
+    const head = `<div class="ar__pvhd"><b>${esc(n.rel)}</b><span>${esc(fmtSize(n.size))}</span><button class="mo-btn mo-btn--sm mo-btn--ghost ar__x" title="close preview">×</button></div>`;
     pv.innerHTML = head + `<div class="vw__msg">reading<span class="mo-cur">█</span></div>`;
     pv.querySelector<HTMLElement>(".ar__x")!.onclick = () => { token++; clearPv(); pv.hidden = true; selected = null; render(); };
     const looksText = !mime && languageFor(n.name) !== "plaintext";
@@ -348,6 +350,69 @@ async function archive(ctx: Ctx) {
     if (n.dir) { if (expanded.has(n)) expanded.delete(n); else expanded.add(n); }
     else { selected = n; void preview(n); }
     render();
+  };
+
+  // ----- extracting -----
+  const prog = ctx.el.querySelector<HTMLElement>(".ar__prog")!, bar = prog.querySelector("i")!, label = prog.querySelector("em")!;
+  const archiveDir = dirname(ctx.path);
+  const sumOf = (n: Node): [number, number] => n.dir ? [...n.kids.values()].map(sumOf).reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]) : [1, n.size];
+  let running: number | null = null;
+  const extract = async (dest: string, node: Node | null) => {
+    if (running !== null) { toast("an extraction is already running", "warn"); return; }
+    const id = Math.floor(Math.random() * 2 ** 31);
+    const [nFiles, nBytes] = sumOf(node ?? root);
+    running = id;
+    prog.hidden = false;
+    const show = (files: number, bytes: number) => {
+      bar.style.width = (nBytes ? Math.min(1, bytes / nBytes) : 1) * 140 + "px";
+      label.textContent = `${files} / ${nFiles} files · ${fmtSize(bytes)}`;
+    };
+    show(0, 0);
+    const stop = await listen<{ id: number; files: number; bytes: number }>("glyph://extract", p => { if (p.id === id) show(p.files, p.bytes); });
+    try {
+      const r = await invoke<{ files: number; existing: string[]; refused: string[] }>("archive_extract", { id, path: ctx.path, dest, only: node?.rel ?? null });
+      const notes = [r.existing.length ? `${r.existing.length}${r.existing.length >= 50 ? "+" : ""} already there, left alone` : "", r.refused.length ? `${r.refused.length}${r.refused.length >= 50 ? "+" : ""} refused (path outside the folder, or a link)` : ""].filter(Boolean);
+      toast(`extracted ${r.files} file${r.files === 1 ? "" : "s"} to ${basename(dest)}${notes.length ? " · " + notes.join(" · ") : ""}`, r.refused.length ? "warn" : "ok", notes.length ? 6000 : 3000);
+      if (r.refused.length) console.warn("refused archive entries", r.refused);
+      void refreshTree();
+    } catch (e) {
+      toast(String(e) === "cancelled" ? "extraction cancelled; files written so far stay" : `extract failed: ${e}`, String(e) === "cancelled" ? "warn" : "err", 5000);
+      void refreshTree();
+    } finally {
+      stop();
+      running = null;
+      prog.hidden = true;
+    }
+  };
+  ctx.cleanup.push(() => { if (running !== null) void invoke("archive_cancel", { id: running }); });
+  prog.querySelector<HTMLElement>("[data-v=cancel]")!.onclick = () => { if (running !== null) void invoke("archive_cancel", { id: running }); };
+  /** a folder next to the archive named after it; "name (2)" when that exists */
+  const hereFolder = async () => {
+    const stem = ctx.name.replace(/\.(tar\.gz|tgz|tar|zip|jar|vsix|nupkg)$/i, "") || ctx.name + ".d";
+    for (let i = 1; ; i++) {
+      const p = `${archiveDir}/${stem}${i > 1 ? ` (${i})` : ""}`;
+      if (!(await invoke<boolean>("path_exists", { path: p }))) return p;
+    }
+  };
+  const pickFolder = async () => {
+    const d = await openDialog({ directory: true, multiple: false, defaultPath: archiveDir });
+    return typeof d === "string" ? d.replace(/\\/g, "/") : null;
+  };
+  ctx.el.querySelector<HTMLElement>("[data-v=here]")!.onclick = async () => void extract(await hereFolder(), null);
+  ctx.el.querySelector<HTMLElement>("[data-v=to]")!.onclick = async () => { const d = await pickFolder(); if (d) void extract(d, null); };
+  rowsEl.oncontextmenu = e => {
+    const r = (e.target as HTMLElement).closest<HTMLElement>(".ar__row");
+    if (!r) return;
+    e.preventDefault();
+    const { n } = flat[Number(r.dataset.i)];
+    openMenu(e.clientX, e.clientY, [
+      { head: n.rel },
+      ...(!n.dir ? [{ label: "preview", run: () => { selected = n; render(); void preview(n); } }] : []),
+      { label: "extract here", hint: basename(archiveDir) + "/", run: () => extract(archiveDir, n) },
+      { label: "extract to…", run: async () => { const d = await pickFolder(); if (d) await extract(d, n); } },
+      { sep: true },
+      { label: "copy path in archive", run: () => navigator.clipboard.writeText(n.rel) },
+    ]);
   };
 }
 
