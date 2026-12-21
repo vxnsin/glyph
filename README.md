@@ -65,7 +65,8 @@ Extensions run in Node, so `node` (18 or newer) has to be on `PATH`. Language se
 - Audio (MP3, WAV, OGG, FLAC, M4A) and video (MP4, WebM, and MOV when WebView2 can decode it) play in a small player with a seek bar and volume. The file streams from disk, so big files open right away.
 - ZIP, JAR, VSIX, TAR and TAR.GZ archives open as a list of entries with size and date, and folders expand in place. Clicking a text or image entry shows a read-only preview. "Extract here" unpacks into a folder named after the archive, "extract to…" asks for a folder, and the context menu of an entry or folder unpacks just that part. A progress bar with a cancel button shows how far it got. Entries whose path would land outside the target folder, and links, are skipped and listed afterwards. The Rust core reads and unpacks the archive.
 - `.exe`, `.msi`, `.bat` and `.cmd` files get an info page with the size and the version info stored in the file. glyph never starts them by itself; "run…" asks first.
-- Other binary files, PDFs included, get a page with size and type and buttons to open them in their default app or show them in Explorer. A file with an unknown extension is checked for binary content before glyph opens it as text.
+- PDFs open in the webview's own PDF viewer, which has zoom, page navigation and search. The bar above it opens the file in its default app or shows it in Explorer.
+- Other binary files get a page with size and type and the same two buttons. A file with an unknown extension is checked for binary content before glyph opens it as text.
 
 ### Code intelligence
 
