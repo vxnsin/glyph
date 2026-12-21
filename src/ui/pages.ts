@@ -1,5 +1,5 @@
 // the settings page behind the top "settings" tab: glyph's own options, discord presence with a
-// live preview, language servers, and one section per extension built from its
+// live preview, language servers (src/ui/servers.ts), and one section per extension built from its
 // contributes.configuration, so extension settings are edited here instead of in json.
 import { APP, bus, esc, run, settings } from "../core";
 import { contrib } from "../contrib";
@@ -7,6 +7,7 @@ import { invoke } from "../ipc";
 import { toast } from "./overlays";
 import { DISCORD_DEFAULTS, PLACEHOLDERS, fill, presenceNow } from "../presence";
 import { lastCheck } from "../updater";
+import { bindServers, serversHtml } from "./servers";
 
 type Field = { key: string; label: string; hint?: string } & (
   | { kind: "select"; options: () => { v: string; l: string }[]; def: string }
@@ -46,7 +47,7 @@ const BASE: Section[] = [
     { key: "discord.state", label: "second line", kind: "text", def: D["discord.state"] },
     { key: "discord.idleDetails", label: "first line, no file open", kind: "text", def: D["discord.idleDetails"] },
     { key: "discord.idleState", label: "second line, no file open", kind: "text", def: D["discord.idleState"] },
-    { key: "discord.largeImage", label: "big image (asset name)", kind: "text", def: D["discord.largeImage"] },
+    { key: "discord.largeImage", label: "big image (asset name or url)", kind: "text", def: D["discord.largeImage"] },
     { key: "discord.largeText", label: "big image tooltip", kind: "text", def: D["discord.largeText"] },
     { key: "discord.showLanguageIcon", label: "small language icon", kind: "bool", def: D["discord.showLanguageIcon"] },
     { key: "discord.showElapsed", label: "show elapsed time", kind: "bool", def: D["discord.showElapsed"] },
@@ -139,15 +140,6 @@ function refreshPreview() {
 }
 setInterval(refreshPreview, 1000);
 
-// ---------- language servers ----------
-let lspStatus: { lang: string; label: string; cmd: string; found: boolean; install?: string; via?: string }[] | null = null;
-export function setLspStatus(s: typeof lspStatus) {
-  lspStatus = s;
-  const el = document.querySelector<HTMLElement>(".page--on[data-page=settings] .st__lsp");
-  if (el) el.innerHTML = lspRows();
-}
-const lspRows = () => lspStatus ? lspStatus.map(l => `<div class="st__lr" data-search="${esc((l.label + " " + l.cmd + " language server").toLowerCase())}"><span class="${l.found ? "mo-ok" : "mo-a"}">${l.found ? "●" : "○"}</span><b>${esc(l.label)}</b><code title="${esc(l.cmd)}">${esc(l.cmd)}</code>${l.found ? `<span class="st__h">ready</span>` : l.install ? `<button class="mo-btn mo-btn--sm" data-lsp="${esc(l.lang)}" title="npm install ${esc(l.install)}">install</button>` : `<span class="st__h" title="${esc(l.via ?? "")}">${esc(l.via ?? "not on PATH")}</span>`}</div>`).join("") : `<span class="st__h">checking…</span>`;
-
 // ---------- page ----------
 let filter = "";
 export function renderSettingsPage(el: HTMLElement, focus?: string) {
@@ -160,8 +152,8 @@ export function renderSettingsPage(el: HTMLElement, focus?: string) {
       <div class="st__top"><span class="mo-a">›</span><input class="mo-input st__q" placeholder="search settings" value="${esc(filter)}" spellcheck="false"><button class="mo-btn mo-btn--sm mo-btn--ghost" data-cmd="workbench.action.openSettingsJson">settings.json</button></div>
       ${sections.map(s => `<section class="st__sec" id="st-${esc(s.id)}"><div class="pg__hd">${esc(s.title)}${s.sub ? ` <span class="st__k">${esc(s.sub)}</span>` : ""}</div>${s.extra ? s.extra() : ""}${s.fields.map(field).join("")}</section>`).join("")}
       <section class="st__sec" id="st-lsp"><div class="pg__hd">language servers</div>
-        <p class="st__h" style="margin:0 0 8px">completion, hover, errors and go to definition. started when you open a file of that language. npm ones install into ~/.glyph/servers.</p>
-        <div class="st__lsp">${lspRows()}</div></section>
+        <p class="st__h" style="margin:0 0 8px" data-search="language servers lsp completion hover diagnostics">completion, hover, errors and go to definition. a server starts when you open a file of its language. installed servers live in ~/.glyph/servers.</p>
+        ${serversHtml()}</section>
       <p class="st__h st__path">${esc(settings.path)}</p>
       <footer class="st__foot"><button data-url="https://vensin.dev">made with <span class="mo-a">♥</span> by vensin</button><span>glyph v${esc(APP.version)}</span></footer>
     </div>
@@ -197,7 +189,6 @@ export function renderSettingsPage(el: HTMLElement, focus?: string) {
       void settings.set(t.dataset.set!, on);
     }
     if (t.dataset.go) main.querySelector(`#st-${CSS.escape(t.dataset.go)}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
-    if (t.dataset.lsp) bus.emit("lsp:install", t.dataset.lsp);
     if (t.dataset.url) void run("glyph.openExternal", t.dataset.url);
     if (t.dataset.shell !== undefined) {
       const want = !shellOn;
@@ -205,6 +196,7 @@ export function renderSettingsPage(el: HTMLElement, focus?: string) {
     }
   };
   el.onkeydown = e => e.stopPropagation();
+  bindServers(el);
   bus.emit("lsp:status");
   if (focus) requestAnimationFrame(() => main.querySelector(`#st-${CSS.escape(focus)}`)?.scrollIntoView({ block: "start" }));
 }

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,6 +25,8 @@ pub struct Server {
     pub capabilities: Mutex<Value>,
     /// last stderr lines, used as the error when the server dies
     stderr_tail: Mutex<Vec<String>>,
+    /// set by Lsp::stop so the exit isn't reported as a crash
+    stopped: AtomicBool,
 }
 
 #[derive(Default)]
@@ -150,7 +152,9 @@ fn read_loop(app: AppHandle, server: Arc<Server>, stdout: impl Read) {
             let mut line = String::new();
             match r.read_line(&mut line) {
                 Ok(0) | Err(_) => {
-                    let _ = app.emit("lsp://exit", &server.language);
+                    if !server.stopped.load(Ordering::Relaxed) {
+                        let _ = app.emit("lsp://exit", &server.language);
+                    }
                     // fail whatever is still waiting instead of letting it time out
                     std::thread::sleep(Duration::from_millis(150));
                     let why = server.stderr_tail.lock().join(" / ");
@@ -239,7 +243,7 @@ impl Lsp {
         }
         let exe = find_server(command).ok_or_else(|| format!("language server not found: {command} (not on PATH or in {})", servers_dir().display()))?;
         let mut cmd = Command::new(exe);
-        cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.args(args.iter().map(|a| expand(a))).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(r) = root {
             cmd.current_dir(r);
         }
@@ -260,6 +264,7 @@ impl Lsp {
             pending: Mutex::new(HashMap::new()),
             capabilities: Mutex::new(Value::Null),
             stderr_tail: Mutex::new(Vec::new()),
+            stopped: AtomicBool::new(false),
         });
         {
             let (app, server) = (app.clone(), server.clone());
@@ -315,6 +320,14 @@ impl Lsp {
         Ok(init["capabilities"].clone())
     }
 
+    pub fn stop(&self, language: &str) {
+        let s = self.servers.lock().remove(language);
+        if let Some(s) = s {
+            s.stopped.store(true, Ordering::Relaxed);
+            s.shutdown();
+        }
+    }
+
     pub fn stop_all(&self) {
         let all: Vec<_> = self.servers.lock().drain().map(|(_, s)| s).collect();
         for s in all {
@@ -341,8 +354,20 @@ pub fn servers_dir() -> std::path::PathBuf {
     dirs::home_dir().unwrap_or_default().join(".glyph").join("servers")
 }
 
-/// PATH first, then ~/.glyph/servers/node_modules/.bin
+/// "@/x" means ~/.glyph/servers/x (paths in the server catalog and its install steps)
+pub fn expand(arg: &str) -> String {
+    match arg.strip_prefix("@/") {
+        Some(rest) => servers_dir().join(rest).to_string_lossy().replace('\\', "/"),
+        None => arg.to_string(),
+    }
+}
+
+/// "@/" paths as they are or with a windows extension, else PATH, then ~/.glyph/servers/node_modules/.bin
 pub fn find_server(command: &str) -> Option<std::path::PathBuf> {
+    if command.starts_with("@/") {
+        let p = expand(command);
+        return ["", ".exe", ".cmd", ".bat"].iter().map(|e| std::path::PathBuf::from(format!("{p}{e}"))).find(|p| p.is_file());
+    }
     if let Ok(p) = which::which(command) {
         return Some(p);
     }

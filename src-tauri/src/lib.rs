@@ -5,6 +5,7 @@ mod exthost;
 mod fs;
 mod git;
 mod lsp;
+mod lsp_install;
 mod pty;
 mod search;
 mod shell;
@@ -129,6 +130,12 @@ fn lsp_which(commands: Vec<String>) -> (Vec<bool>, String) {
     (found, lsp::servers_dir().to_string_lossy().replace('\\', "/"))
 }
 
+/// stops the server of one language, e.g. before another server takes it over
+#[tauri::command]
+async fn lsp_stop(app: AppHandle, language: String) {
+    let _ = tauri::async_runtime::spawn_blocking(move || app.state::<Lsp>().stop(&language)).await;
+}
+
 #[tauri::command]
 fn lsp_running(lsp: State<'_, Lsp>) -> Vec<String> {
     lsp.servers.lock().keys().cloned().collect()
@@ -233,6 +240,8 @@ pub fn run() {
             lsp_request,
             lsp_running,
             lsp_which,
+            lsp_install::lsp_install,
+            lsp_stop,
             launch_args,
             shell::shell_integration,
             shell::shell_integration_state,

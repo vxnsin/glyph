@@ -11,7 +11,7 @@ import { languageName } from "./contrib";
 import { hostRequest, hostProviders } from "./exthost";
 import { snippetsFor, toTemplate } from "./snippets";
 import { log } from "./ui/output";
-import { setLspStatus } from "./ui/pages";
+import { setServerRows } from "./ui/servers";
 import { toast } from "./ui/overlays";
 
 // servers glyph knows how to start without any setup. "npm" ones can be installed from the
@@ -62,31 +62,118 @@ export const serverConf = (language: string): ServerConf | undefined => {
 };
 
 const nagged = new Set<string>();
-/** one row per distinct server, for the settings page */
-export async function lspStatus() {
-  const rows = new Map<string, { langs: string[]; cmd: string; install?: string; via?: string; name?: string }>();
-  const langs = new Set([...Object.keys(CATALOG), ...Object.keys(settings.get<Record<string, ServerConf>>("lsp.servers", {}))]);
-  for (const l of langs) {
+
+// every language server in the mason registry, see scripts/make-lsp-catalog.mjs
+export type CatEntry = { id: string; desc: string; home: string; langs: string[]; ids: string[]; cmd: string[]; check: string; kind: string; version: string; steps?: string[][] };
+let catalog: CatEntry[] | null = null;
+const loadCatalog = async () => (catalog ??= (await import("./lsp-catalog.json")).default as CatEntry[]);
+
+/** a catalog entry, or one of glyph's defaults ("glyph:<lang>"), or a command from lsp.servers ("user:<cmd>") */
+export type ServerRow = {
+  key: string; name: string; langs: string; ids: string[]; desc: string; home?: string; kind?: string; version?: string;
+  installed: boolean; active: string[]; busy: boolean; canInstall: boolean; how?: string; hay: string;
+  /** the server glyph picks by default for its languages */
+  standard: boolean;
+};
+const installing = new Set<string>();
+const baseName = (cmd: string) => cmd.split("/").pop()!.replace(/\.exe$/i, "");
+
+/** every known server with whether it's installed and which languages it serves right now */
+export async function allServers(): Promise<ServerRow[]> {
+  const cat = await loadCatalog();
+  const user = settings.get<Record<string, ServerConf>>("lsp.servers", {});
+  const activeBy = new Map<string, string[]>();
+  for (const l of new Set([...Object.keys(CATALOG), ...Object.keys(user)])) {
     const c = serverConf(l);
-    if (!c?.command) continue;
-    const r = rows.get(c.command);
-    if (r) r.langs.push(l);
-    else rows.set(c.command, { langs: [l], cmd: [c.command, ...(c.args ?? [])].join(" "), install: c.npm?.join(" ") ?? c.run, via: c.via, name: c.name });
+    if (c?.command) activeBy.set(c.command, [...(activeBy.get(c.command) ?? []), l]);
   }
-  const list = [...rows.values()];
-  const [found, dir] = await invoke<[boolean[], string]>("lsp_which", { commands: list.map(r => r.cmd.split(" ")[0]) }).catch(() => [list.map(() => false), ""] as [boolean[], string]);
+  const defaults = new Map<string, { langs: string[]; conf: ServerConf }>();
+  for (const [l, c] of Object.entries(CATALOG)) {
+    const d = defaults.get(c.command);
+    if (d) d.langs.push(l); else defaults.set(c.command, { langs: [l], conf: c });
+  }
+  const rows: (ServerRow & { checks: string[] })[] = [];
+  const taken = new Set<string>();
+  for (const e of cat) {
+    // a default that starts the same binary (rust-analyzer from rustup vs. from github) is the same server
+    const same = defaults.has(e.cmd[0]) ? e.cmd[0] : defaults.has(baseName(e.cmd[0])) && e.cmd[0].startsWith("@/") ? baseName(e.cmd[0]) : "";
+    if (same) taken.add(same);
+    taken.add(e.cmd[0]);
+    rows.push({
+      key: e.id, name: e.id, langs: e.langs.join(", "), ids: e.ids, desc: e.desc, home: e.home, kind: e.kind, version: e.version,
+      installed: false, active: [...(activeBy.get(e.cmd[0]) ?? []), ...(same && same !== e.cmd[0] ? activeBy.get(same) ?? [] : [])],
+      busy: installing.has(e.id), standard: !!same, canInstall: !!e.steps, how: `${e.kind} ${e.version} into ~/.glyph/servers`, hay: "", checks: same ? [e.check, same] : [e.check],
+    });
+  }
+  for (const [cmd, { langs, conf }] of defaults) if (!taken.has(cmd)) {
+    taken.add(cmd);
+    rows.push({
+      key: `glyph:${langs[0]}`, name: conf.name ?? cmd, langs: langs.map(languageName).join(", "), ids: langs, desc: conf.via ?? "",
+      installed: false, active: activeBy.get(cmd) ?? [], busy: false, standard: true, canInstall: !!(conf.npm || conf.run),
+      how: conf.npm ? `npm install ${conf.npm.join(" ")}` : conf.run ?? conf.via, hay: "", checks: [cmd],
+    });
+  }
+  for (const [cmd, langs] of activeBy) if (!taken.has(cmd)) {
+    rows.push({ key: `user:${cmd}`, name: baseName(cmd), langs: langs.join(", "), ids: langs, desc: "from lsp.servers in settings", installed: false, active: langs, busy: false, standard: false, canInstall: false, how: "not on PATH", hay: "", checks: [cmd] });
+  }
+  const flat = rows.flatMap(r => r.checks);
+  const [found, dir] = await invoke<[boolean[], string]>("lsp_which", { commands: flat }).catch(() => [flat.map(() => false), ""] as [boolean[], string]);
   serversDir = dir;
-  return list.map((r, i) => ({ lang: r.langs[0], label: r.name ?? r.langs.slice(0, 2).join(", "), cmd: r.cmd, install: r.install, via: r.via, found: found[i] }));
+  let i = 0;
+  return rows.map(({ checks, ...r }) => {
+    const ok = checks.map(() => found[i++]).some(Boolean);
+    return { ...r, installed: ok, hay: `${r.name} ${r.langs} ${r.ids.join(" ")} ${r.desc}`.toLowerCase() };
+  });
 }
 let serversDir = "";
-bus.on("lsp:status", async () => { setLspStatus(await lspStatus()); bus.emit("lsp:status:done"); });
+bus.on("lsp:status", async () => { setServerRows(await allServers()); bus.emit("lsp:status:done"); });
 bus.on("lsp:install", (lang: string) => void installServer(lang));
+bus.on("lsp:catalog-install", (id: string) => void installFromCatalog(id));
+bus.on("lsp:use", (id: string) => void useServer(id));
+listen<{ id: string; line: string }>("lsp://install", p => log("lsp", `[${p.id}] ${p.line}`, "dim"));
+
+/** runs the catalog's install steps in the rust core; the server then takes over languages that have none working */
+export async function installFromCatalog(id: string) {
+  const e = (await loadCatalog()).find(x => x.id === id);
+  if (!e?.steps || installing.has(id)) return;
+  installing.add(id);
+  bus.emit("lsp:status");
+  toast(`installing ${id} ${e.version}… (output › lsp)`, "info", 5000);
+  try {
+    await invoke("lsp_install", { id, steps: e.steps });
+    const [ok] = await invoke<[boolean[], string]>("lsp_which", { commands: e.ids.map(l => serverConf(l)?.command ?? "") });
+    const free = e.ids.filter((_, i) => !ok[i]);
+    if (free.length) await useServer(id, free);
+    toast(free.length ? `${id} is installed and on for ${free.join(", ")}` : `${id} is installed. click "use" to start it for ${e.ids.join(", ")}`, "ok", 6000);
+  } catch (err) {
+    log("lsp", `${id}: ${err}`, "warn");
+    toast(`${id}: ${String(err).slice(0, 200)}`, "err", 8000);
+  } finally {
+    installing.delete(id);
+    bus.emit("lsp:status");
+  }
+}
+
+/** makes a catalog server the one glyph starts for its languages (or the given ones) and restarts them */
+export async function useServer(id: string, langs?: string[]) {
+  const e = (await loadCatalog()).find(x => x.id === id);
+  if (!e) return;
+  const list = langs ?? e.ids;
+  const all = { ...settings.get<Record<string, ServerConf>>("lsp.servers", {}) };
+  for (const l of list) all[l] = { command: e.cmd[0], args: e.cmd.slice(1), name: e.id };
+  await settings.set("lsp.servers", all);
+  for (const l of list) if (servers.has(l)) { await invoke("lsp_stop", { language: l }).catch(() => {}); servers.delete(l); }
+  const open = new Set([...state.docs.values()].map(d => d.language));
+  for (const l of list) if (open.has(l)) await ensureServer(l);
+  bus.emit("lsp", null);
+  bus.emit("lsp:status");
+}
 
 /** runs the install in the terminal (so you see npm or rustup work), then starts the server once it shows up */
 export async function installServer(lang: string) {
   const c = serverConf(lang);
   if (!c?.npm && !c?.run) return;
-  if (!serversDir) await lspStatus();
+  if (!serversDir) await allServers();
   const npm = navigator.userAgent.includes("Windows") ? "npm.cmd" : "npm"; // npm.ps1 trips over the execution policy
   const cmd = c.npm ? `${npm} install --prefix "${serversDir}" --no-fund --no-audit ${c.npm.join(" ")}` : c.run!;
   await run("glyph.terminal.run", cmd);

@@ -55,6 +55,7 @@ Extensions run in Node, so `node` (18 or newer) has to be on `PATH`. Language se
 
 - Completion, hover, diagnostics, go to definition and formatting through language servers.
 - If you open a file and its server is missing, a popup offers to install it. You can ignore it or tell it not to ask again.
+- Settings › language servers lists the servers you have installed. Search it to find any of the 324 servers in the catalog by name or language, and install one with a click.
 
 ### Tools
 
@@ -161,10 +162,16 @@ Supported means it behaves like VS Code in the common cases. Partial means it ex
 
 ## Language servers
 
-glyph looks for a server on `PATH` first, then in `~/.glyph/servers`. The install button runs the command from the table below in the terminal panel, waits until the server shows up and starts it. You can override each entry under `lsp.servers` in settings.
+glyph runs one server per language. For the common languages it has a default (table below) and looks for it on `PATH` first, then in `~/.glyph/servers`.
+
+Settings › language servers shows what is installed and which languages each server handles. Type in its search box and it searches the whole catalog: every language server in the [mason registry](https://github.com/mason-org/mason-registry), 324 of them, with start commands and file types from [nvim-lspconfig](https://github.com/neovim/nvim-lspconfig). glyph can install 287 of them on Windows. npm packages go into `~/.glyph/servers`, pip packages get their own venv there, and cargo, go and dotnet tools install into folders under it. Servers that ship as GitHub releases are downloaded and unpacked with the `curl` and `tar` that come with Windows. For the rest, the row links to the project page. The output shows up under output › lsp.
+
+After an install, the new server takes over its languages if none of them had a working server yet. Otherwise it waits, and "use" switches those languages to it. `lsp.servers` in settings can still set the server for any language by hand.
+
+`node scripts/make-lsp-catalog.mjs` rebuilds the catalog (`src/lsp-catalog.json`) with current versions.
 
 <details>
-<summary><b>Server catalog</b></summary>
+<summary><b>Default servers</b></summary>
 
 | Language | Server | Installed with |
 |---|---|---|
@@ -237,7 +244,7 @@ src/              web ui: editor.ts, textmate.ts, theme.ts, exthost.ts, lsp.ts, 
 src-tauri/src/    rust core: docs.rs, fs.rs, pty.rs, lsp.rs, exthost.rs, extensions.rs, git.rs, discord.rs, shell.rs, search.rs
 exthost/src/      extension host: host.ts, api.ts (the vscode shim), types.ts, documents.ts
 extensions/       built-in extensions: themes, icon theme, grammars
-scripts/          icon, wordmark and theme generators, fetch-builtins.mjs, headless extension smoke test
+scripts/          icon, wordmark and theme generators, lsp catalog builder, fetch-builtins.mjs, headless extension smoke test
 ```
 
 <details>
@@ -256,7 +263,7 @@ To release, raise the version in `package.json`, `src-tauri/tauri.conf.json` and
 
 ## Credits
 
-The look comes from vensin.dev and its component library mosaic. `src/styles/mosaic.css` and `src/fx/` are copied from mosaic. The bundled `extensions/vscode.*` folders are VS Code's built-in language extensions, MIT licensed by Microsoft (see `LICENSE-vscode.txt` in each folder). The bundled themes and the Material icon theme keep their own MIT licenses in their folders. All of them came from Open VSX.
+The look comes from vensin.dev and its component library mosaic. `src/styles/mosaic.css` and `src/fx/` are copied from mosaic. The bundled `extensions/vscode.*` folders are VS Code's built-in language extensions, MIT licensed by Microsoft (see `LICENSE-vscode.txt` in each folder). The bundled themes and the Material icon theme keep their own MIT licenses in their folders. All of them came from Open VSX. The language server catalog is generated from the mason registry and nvim-lspconfig, both Apache-2.0.
 
 ## License
 
