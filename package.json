@@ -9,7 +9,8 @@
     "build:host": "tsc -p exthost",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p exthost",
     "tauri": "tauri",
-    "start": "npm run build:host && tauri dev"
+    "start": "npm run build:host && tauri dev",
+    "build:setup": "node scripts/build-setup.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.18.0",
