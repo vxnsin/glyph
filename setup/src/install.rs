@@ -146,6 +146,14 @@ fn remove_empty_dirs(dir: &Path, path: &Path) {
     }
 }
 
+// the windows 11 menu package lives in glyph.exe --shell-menu (src-tauri/src/win11menu.rs). only glyph
+// builds that ship glyph_shell.dll know the flag; older ones would just start the editor.
+fn shell_menu(dir: &Path, mode: &str) {
+    if dir.join("glyph_shell.dll").exists() {
+        let _ = std::process::Command::new(dir.join(EXE)).args(["--shell-menu", mode]).status();
+    }
+}
+
 pub fn install(dir: &Path, opts: Opts, update: bool, ev: &dyn Fn(Ev)) -> Result<(), String> {
     let entries = pak::entries()?;
     ev(Ev::Step(&format!("target {}", dir.display())));
@@ -159,6 +167,8 @@ pub fn install(dir: &Path, opts: Opts, update: bool, ev: &dyn Fn(Ev)) -> Result<
         }
     }
     clean_leftovers(dir);
+    // explorer may hold glyph_shell.dll; dropping the package lets go of it
+    shell_menu(dir, "pause");
 
     let old: HashSet<String> = read_manifest(dir).into_iter().collect();
     let total: u64 = entries.iter().map(|e| e.size).sum::<u64>().max(1);
@@ -215,7 +225,12 @@ pub fn install(dir: &Path, opts: Opts, update: bool, ev: &dyn Fn(Ev)) -> Result<
             k.set("Icon", &format!("\"{exe_s}\""))?;
             Key::create(&format!(r"{key}\command"))?.set("", &format!("\"{exe_s}\" \"{arg}\""))?;
         }
+        if dir.join("glyph-shell.msix").exists() {
+            ev(Ev::Step("adding it to the windows 11 menu (asks for admin once)"));
+            shell_menu(dir, "on");
+        }
     } else {
+        shell_menu(dir, "off");
         SHELL_KEYS.iter().for_each(|(k, _)| win::delete_tree(k));
     }
 
@@ -291,6 +306,7 @@ pub fn uninstall(dir: &Path, wipe: bool, ev: &dyn Fn(Ev)) -> Result<(), String> 
             }
         }
     }
+    shell_menu(dir, "off");
     ev(Ev::Step(&format!("removing {} files", files.len())));
     let n = files.len().max(1) as f32;
     for (i, f) in files.iter().enumerate() {
