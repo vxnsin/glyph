@@ -9,6 +9,7 @@ mod lsp_install;
 mod pty;
 mod search;
 mod shell;
+mod win11menu;
 
 use docs::{Change, Docs};
 use exthost::ExtHost;
@@ -187,6 +188,15 @@ fn settings_write(text: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // the installer calls "glyph.exe --shell-menu on|off" for the explorer menu, then we quit
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--shell-menu") {
+        let r = shell::shell_integration(args.get(i + 1).map(String::as_str) != Some("off"));
+        if let Err(e) = &r {
+            eprintln!("{e}");
+        }
+        std::process::exit(if r.is_ok() { 0 } else { 1 });
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let paths: Vec<String> = argv

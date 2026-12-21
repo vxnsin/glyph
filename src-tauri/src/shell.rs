@@ -1,4 +1,5 @@
-// windows explorer integration: "open with glyph" on files, folders and folder backgrounds.
+// windows explorer integration: "open with glyph" on files, folders and folder backgrounds,
+// in the classic menu and, on windows 11, in the compact one (src/win11menu.rs).
 // per user (HKCU\Software\Classes), no admin needed. the installer writes the same keys; this
 // lets a portable or dev build switch it on and off from the settings page.
 
@@ -39,6 +40,9 @@ pub fn shell_integration(enable: bool) -> Result<(), String> {
             } else {
                 let _ = reg(&["delete", &k, "/f"]);
             }
+        }
+        if crate::win11menu::supported() {
+            crate::win11menu::set(enable)?;
         }
         Ok(())
     }
