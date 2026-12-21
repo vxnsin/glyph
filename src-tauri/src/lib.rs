@@ -247,6 +247,7 @@ pub fn run() {
             fs::create_file,
             fs::create_dir,
             fs::rename_path,
+            fs::copy_path,
             fs::delete_path,
             fs::path_exists,
             fs::is_dir,

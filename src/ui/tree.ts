@@ -1,10 +1,11 @@
 // file tree in the sidebar. folders load lazily; expanded folders are remembered per root.
 import { invoke } from "../ipc";
 import { basename, bus, dirname, esc, run, state } from "../core";
-import { openMenu, prompt, ask, toast } from "./overlays";
+import { openMenu, prompt, ask, toast, type MenuItem } from "./overlays";
 import { dropFileCache } from "./palette-deps";
 import { iconFor } from "../icons";
 import { dragOut, externalItems } from "./external";
+import { searchIn } from "./search";
 
 type Entry = { name: string; path: string; dir: boolean };
 const children = new Map<string, Entry[]>();
@@ -150,34 +151,101 @@ async function remove(path: string) {
   } catch (err) { toast(String(err), "err"); }
 }
 
+// copy / cut in the tree, pasted into the folder that's right-clicked
+let clip: { path: string; cut: boolean } | null = null;
+
+/** "name copy.ext", "name copy 2.ext" … next to the original */
+async function freeName(dir: string, name: string) {
+  const dot = name.lastIndexOf(".") > 0 ? name.lastIndexOf(".") : name.length;
+  const stem = name.slice(0, dot), ext = name.slice(dot);
+  for (let i = 1; ; i++) {
+    const cand = `${dir}/${stem} copy${i > 1 ? " " + i : ""}${ext}`;
+    if (!(await invoke<boolean>("path_exists", { path: cand }))) return cand;
+  }
+}
+
+async function paste(dir: string) {
+  if (!clip) return;
+  const { path, cut } = clip;
+  try {
+    if (cut) {
+      const to = dir + "/" + basename(path);
+      if (to === path) return;
+      await invoke("rename_path", { from: path, to });
+      for (const p of [...state.docs.keys()]) if (p === path || p.startsWith(path + "/")) await run("glyph.closeFile", p, true);
+      clip = null;
+      await load(dirname(path));
+    } else await invoke("copy_path", { from: path, to: dirname(path) === dir ? await freeName(dir, basename(path)) : dir + "/" + basename(path) });
+    expanded.add(dir); persist();
+    await reload(dir);
+  } catch (err) { toast(String(err), "err"); }
+}
+
+async function duplicate(path: string) {
+  try {
+    const to = await freeName(dirname(path), basename(path));
+    await invoke("copy_path", { from: path, to });
+    await reload(dirname(path));
+    renaming = to; render();
+  } catch (err) { toast(String(err), "err"); }
+}
+
+function findIn(folder: string) {
+  run("workbench.action.findInFiles");
+  requestAnimationFrame(() => searchIn(folder === state.root ? "" : folder.slice(state.root.length + 1)));
+}
+
 function onContext(e: MouseEvent) {
+  if (!state.root) return;
   const row = (e.target as HTMLElement).closest<HTMLElement>(".tree__row, .tree__root");
-  if (!row || !state.root) return;
   e.preventDefault();
-  const path = row.dataset.path!, dir = row.dataset.dir === "1";
+  e.stopPropagation();
+  // empty space below the files: the workspace folder itself
+  const path = row?.dataset.path ?? state.root, dir = row ? row.dataset.dir === "1" : true;
   const folder = dir ? path : dirname(path);
   const isRoot = path === state.root;
-  openMenu(e.clientX, e.clientY, [
-    { head: basename(path) },
-    ...(!dir ? [{ label: "open", run: () => run("glyph.openFile", path) }] : []),
+  const rel = isRoot ? "" : path.slice(state.root.length + 1);
+  const items: MenuItem[] = [
+    { head: isRoot ? basename(path) : rel },
+    ...(!dir ? [
+      { label: "open", run: () => run("glyph.openFile", path) },
+      { label: "open to the side", run: async () => { await run("glyph.openFile", path); run("workbench.action.splitEditor"); } },
+    ] : []),
     { label: "new file", run: () => create(folder, "file") },
     { label: "new folder", run: () => create(folder, "folder") },
     { sep: true },
-    { label: "rename", hint: "F2", disabled: isRoot, run: () => { renaming = path; render(); } },
-    { label: "delete", hint: "del", disabled: isRoot, run: () => remove(path) },
+    ...(isRoot ? [] : [
+      { label: "cut", hint: "ctrl+x", run: () => { clip = { path, cut: true }; } },
+      { label: "copy", hint: "ctrl+c", run: () => { clip = { path, cut: false }; } },
+    ]),
+    ...(clip ? [{ label: `paste ${basename(clip.path)}`, hint: "ctrl+v", run: () => paste(folder) }] : []),
+    ...(isRoot ? [] : [
+      { label: "duplicate", run: () => duplicate(path) },
+      { sep: true as const },
+      { label: "rename", hint: "F2", run: () => { renaming = path; render(); } },
+      { label: "delete", hint: "del", run: () => remove(path) },
+    ]),
     { sep: true },
-    { label: "copy path", run: () => navigator.clipboard.writeText(path) },
-    { label: "copy relative path", run: () => navigator.clipboard.writeText(path.slice(state.root.length + 1)) },
+    { label: dir ? "find in folder" : "find in this folder", run: () => findIn(folder) },
     { label: "open in terminal", run: () => run("glyph.terminal.new", folder) },
     ...externalItems(path, dir),
     { sep: true },
+    { label: "copy name", run: () => navigator.clipboard.writeText(basename(path)) },
+    { label: "copy path", run: () => navigator.clipboard.writeText(path) },
+    ...(isRoot ? [] : [{ label: "copy relative path", run: () => navigator.clipboard.writeText(rel) }]),
+    { sep: true },
+    { label: "collapse all", run: () => collapseAll() },
     { label: "refresh", run: () => refresh() },
-  ]);
+  ];
+  openMenu(e.clientX, e.clientY, items.filter((it, i) => !("sep" in it && "sep" in (items[i - 1] ?? {}))));
 }
 
 function onKey(e: KeyboardEvent) {
   const on = host.querySelector<HTMLElement>(".tree__row--on");
-  if (!on || renaming) return;
+  if (renaming) return;
+  if (e.ctrlKey && e.key === "v" && clip) { e.preventDefault(); return void paste(on ? (on.dataset.dir === "1" ? on.dataset.path! : dirname(on.dataset.path!)) : state.root); }
+  if (!on) return;
+  if (e.ctrlKey && (e.key === "c" || e.key === "x")) { e.preventDefault(); clip = { path: on.dataset.path!, cut: e.key === "x" }; return; }
   if (e.key === "F2") { e.preventDefault(); renaming = on.dataset.path!; render(); }
   if (e.key === "Delete") { e.preventDefault(); void remove(on.dataset.path!); }
 }

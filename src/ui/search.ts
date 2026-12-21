@@ -92,6 +92,15 @@ export function focusSearch(text?: string) {
   inp.select();
 }
 
+/** limits the search to one folder of the workspace ("" = everything) */
+export function searchIn(rel: string) {
+  const inc = el.querySelector<HTMLInputElement>('[data-f="include"]')!;
+  inc.value = rel ? `${rel}/**` : "";
+  el.querySelector<HTMLElement>(".sr__globs")!.hidden = !rel;
+  focusSearch();
+  void runSearch();
+}
+
 function schedule() { clearTimeout(timer); timer = window.setTimeout(() => void runSearch(), 250); }
 
 async function runSearch() {

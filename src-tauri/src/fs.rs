@@ -79,6 +79,32 @@ pub fn delete_path(path: String) -> Result<(), String> {
     r.map_err(|e| format!("{path}: {e}"))
 }
 
+fn copy_into(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            copy_into(&e.path(), &to.join(e.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
+/// copies a file or a whole folder; never overwrites, and never into itself
+#[tauri::command]
+pub fn copy_path(from: String, to: String) -> Result<(), String> {
+    let (src, dst) = (Path::new(&from), Path::new(&to));
+    if dst.exists() {
+        return Err(format!("{to} already exists"));
+    }
+    if dst.starts_with(src) {
+        return Err("can't copy a folder into itself".into());
+    }
+    copy_into(src, dst).map_err(|e| format!("{from} -> {to}: {e}"))
+}
+
 #[tauri::command]
 pub fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
