@@ -1,7 +1,7 @@
 [package]
 name = "glyph"
 version = "0.1.0"
-description = "A fast code editor with a terminal look, written in Rust"
+description = "A code editor that is faster than the cursor blinks"
 edition = "2021"
 license = "MIT"
 

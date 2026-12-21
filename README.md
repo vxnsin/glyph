@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>every glyph counts.</b><br>
-  A fast code editor for Windows, written in Rust, with a terminal look.
+  Faster than the cursor blinks.
 </p>
 
 <p align="center">

@@ -76,5 +76,5 @@ const fontDefs = `
     </style>`;
 out("social-preview.svg", frame(1280, 640, `${wordmark(640, 150, 26, false)}
   <text x="640" y="470" text-anchor="middle" font-size="34" font-weight="700" fill="#f2f2f2">every glyph counts.</text>
-  <text x="640" y="522" text-anchor="middle" font-size="22" fill="#8a8a8a">a fast code editor for windows, written in rust</text>
+  <text x="640" y="522" text-anchor="middle" font-size="22" fill="#8a8a8a">faster than the cursor blinks.</text>
   <text x="640" y="562" text-anchor="middle" font-size="18" fill="#ff2a2a">rust · tauri · codemirror · open vsx</text>`, fontDefs));

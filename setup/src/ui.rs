@@ -378,7 +378,7 @@ impl Ui {
         if self.cfg.mode == Mode::Install {
             let f = &self.fonts;
             p.text(0, 144, W, "every glyph counts.", f.title, STRONG, DT_CENTER);
-            p.text(0, 166, W, "a fast code editor, written in rust", f.small, MUTED, DT_CENTER);
+            p.text(0, 166, W, "faster than the cursor blinks.", f.small, MUTED, DT_CENTER);
             self.row(p, 206, "install to", &dir);
             let f = &self.fonts;
             let hot = self.hot == Some(Hit::Change);
