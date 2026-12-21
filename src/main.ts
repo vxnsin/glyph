@@ -31,6 +31,7 @@ import { loadIconTheme } from "./icons";
 import { startPresence } from "./presence";
 import { startUpdater, checkForUpdates } from "./updater";
 import { mountSearch, focusSearch } from "./ui/search";
+import { dragOut, externalItems } from "./ui/external";
 
 const LOGO = [
   " ██████  ██      ██    ██ ██████  ██   ██",
@@ -299,8 +300,10 @@ tabsEl.addEventListener("contextmenu", e => {
     { sep: true },
     { label: "copy path", run: () => navigator.clipboard.writeText(p) },
     { label: "reveal in tree", run: () => showSide("files") },
+    ...externalItems(p, false),
   ]);
 });
+dragOut(tabsEl, ".tab[data-path]", el => el.dataset.path);
 for (const ev of ["active", "dirty", "docs"]) bus.on(ev, renderTabs);
 
 // ---------- welcome screen with the ascii background ----------

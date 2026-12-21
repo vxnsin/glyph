@@ -30,6 +30,7 @@ export function bindServers(el: HTMLElement) {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
     if (b?.dataset.lspInstall) bus.emit(b.dataset.lspInstall.startsWith("glyph:") ? "lsp:install" : "lsp:catalog-install", b.dataset.lspInstall.replace(/^glyph:/, ""));
     if (b?.dataset.lspUse) bus.emit("lsp:use", b.dataset.lspUse);
+    if (b?.dataset.lspRemove) bus.emit("lsp:remove", b.dataset.lspRemove);
   };
 }
 
@@ -51,12 +52,13 @@ function listHtml() {
 
 function row(r: ServerRow) {
   const on = r.active.length ? `on for ${r.active.slice(0, 3).join(", ")}${r.active.length > 3 ? ` +${r.active.length - 3}` : ""}` : "";
-  const end = r.busy ? `<span class="st__h">installing…</span>`
-    : r.installed ? (on ? `<span class="st__h" title="${esc(r.active.join(", "))}">${esc(on)}</span>` : r.key.includes(":") ? `<span class="st__h">installed</span>` : `<button class="mo-btn mo-btn--sm mo-btn--ghost" data-lsp-use="${esc(r.key)}" title="start this server for ${esc(r.ids.join(", "))}">use</button>`)
+  const remove = r.canRemove ? `<button class="mo-btn mo-btn--sm mo-btn--ghost" data-lsp-remove="${esc(r.key)}" title="delete it from ~/.glyph/servers">uninstall</button>` : "";
+  const end = r.busy ? `<span class="st__h">${r.installed ? "uninstalling…" : "installing…"}</span>`
+    : r.installed ? remove + (on ? `<span class="st__h" title="${esc(r.active.join(", "))}">${esc(on)}</span>` : r.key.includes(":") ? `<span class="st__h">installed</span>` : `<button class="mo-btn mo-btn--sm mo-btn--ghost" data-lsp-use="${esc(r.key)}" title="start this server for ${esc(r.ids.join(", "))}">use</button>`)
     : r.canInstall ? `<button class="mo-btn mo-btn--sm" data-lsp-install="${esc(r.key)}" title="${esc(r.how ?? "")}">install</button>`
     : r.home ? `<button class="mo-btn mo-btn--sm mo-btn--ghost" data-url="${esc(r.home)}" title="glyph can't install this one on windows">homepage</button>`
     : `<span class="st__h">${esc(r.how ?? "not on PATH")}</span>`;
   const meta = [r.langs, r.version && `${r.kind} ${r.version}`].filter(Boolean).join(" · ");
   return `<div class="ls__r"><span class="${r.installed ? "mo-ok" : "mo-d"}">${r.installed ? "●" : "○"}</span>
-    <div class="ls__t"><div><b>${esc(r.name)}</b>${r.standard ? ` <span class="ls__tag">default</span>` : ""} <span class="ls__m">${esc(meta)}</span></div>${r.desc ? `<div class="ls__d" title="${esc(r.desc)}">${esc(r.desc)}</div>` : ""}</div>${end}</div>`;
+    <div class="ls__t"><div><b>${esc(r.name)}</b>${r.standard ? ` <span class="ls__tag">default</span>` : ""} <span class="ls__m">${esc(meta)}</span></div>${r.desc ? `<div class="ls__d" title="${esc(r.desc)}">${esc(r.desc)}</div>` : ""}</div><span class="ls__e">${end}</span></div>`;
 }

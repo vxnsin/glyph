@@ -4,6 +4,7 @@ import { basename, bus, dirname, esc, run, state } from "../core";
 import { openMenu, prompt, ask, toast } from "./overlays";
 import { dropFileCache } from "./palette-deps";
 import { iconFor } from "../icons";
+import { dragOut, externalItems } from "./external";
 
 type Entry = { name: string; path: string; dir: boolean };
 const children = new Map<string, Entry[]>();
@@ -23,6 +24,7 @@ export async function mountTree(el: HTMLElement) {
   host.addEventListener("click", onClick);
   host.addEventListener("contextmenu", onContext);
   host.addEventListener("keydown", onKey);
+  dragOut(host, ".tree__row[data-path]", el => el.dataset.path);
   host.tabIndex = 0;
   bus.on("active", render);
   bus.on("dirty", render);
@@ -167,6 +169,7 @@ function onContext(e: MouseEvent) {
     { label: "copy path", run: () => navigator.clipboard.writeText(path) },
     { label: "copy relative path", run: () => navigator.clipboard.writeText(path.slice(state.root.length + 1)) },
     { label: "open in terminal", run: () => run("glyph.terminal.new", folder) },
+    ...externalItems(path, dir),
     { sep: true },
     { label: "refresh", run: () => refresh() },
   ]);

@@ -1,6 +1,7 @@
 mod discord;
 mod docs;
 mod extensions;
+mod drag_out;
 mod exthost;
 mod fs;
 mod git;
@@ -273,6 +274,7 @@ pub fn run() {
             shell::shell_integration_state,
             discord::discord_set,
             discord::discord_clear,
+            drag_out::drag_out,
             uri_of,
             exthost_start,
             exthost_send,

@@ -1,7 +1,7 @@
 //! installs a language server from src/lsp-catalog.json by running its steps one after another.
 //! each step is an argv: "@/" paths point into ~/.glyph/servers, leading "env:K=V" items set
 //! variables, "sys:curl" / "sys:tar" are the copies in System32 on windows (plain curl / tar elsewhere),
-//! "mkdir" and "chmod" (make a downloaded binary executable) are done here.
+//! "mkdir", "chmod" (make a downloaded binary executable) and "rm" (uninstall) are done here.
 //! output lines go to the web view as "lsp://install" events.
 
 use crate::lsp::expand;
@@ -34,6 +34,9 @@ fn run_step(app: &AppHandle, id: &str, step: &[String]) -> Result<(), String> {
     let (env, argv) = step.split_at(split);
     if argv[0] == "mkdir" {
         return std::fs::create_dir_all(expand(&argv[1])).map_err(|e| e.to_string());
+    }
+    if argv[0] == "rm" {
+        return remove(&expand(&argv[1]));
     }
     if argv[0] == "chmod" {
         #[cfg(unix)]
@@ -77,6 +80,19 @@ fn run_step(app: &AppHandle, id: &str, step: &[String]) -> Result<(), String> {
     }
     let status = child.wait().map_err(|e| e.to_string())?;
     if status.success() { Ok(()) } else { Err(format!("{} failed ({status})", argv[0].trim_start_matches("sys:"))) }
+}
+
+/// deletes a file or folder, but only inside ~/.glyph/servers. a go or cargo binary may carry .exe
+fn remove(path: &str) -> Result<(), String> {
+    let root = std::fs::canonicalize(crate::lsp::servers_dir()).map_err(|e| e.to_string())?;
+    let candidates = [path.to_string(), format!("{path}.exe"), format!("{path}.cmd")];
+    let Some(p) = candidates.iter().filter_map(|c| std::fs::canonicalize(c).ok()).next() else {
+        return Ok(());
+    };
+    if !p.starts_with(&root) || p == root {
+        return Err(format!("{} is outside the servers folder", p.display()));
+    }
+    if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) }.map_err(|e| format!("{}: {e}", p.display()))
 }
 
 /// which platform entry of the catalog applies here: "win", "mac" (apple silicon) or "macx" (intel)

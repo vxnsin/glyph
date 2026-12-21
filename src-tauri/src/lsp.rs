@@ -362,6 +362,22 @@ pub fn expand(arg: &str) -> String {
     }
 }
 
+/// rustup puts a rust-analyzer proxy into ~/.cargo/bin even when the component isn't installed
+fn missing_rustup_component(p: &std::path::Path) -> bool {
+    let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else { return false };
+    if !matches!(stem, "rust-analyzer" | "rustfmt" | "cargo-clippy") || !p.parent().is_some_and(|d| d.ends_with(".cargo/bin")) {
+        return false;
+    }
+    let mut cmd = std::process::Command::new("rustup");
+    cmd.args(["which", stem]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd.status().is_ok_and(|s| !s.success())
+}
+
 /// "@/" paths as they are or with a windows extension, else PATH, then ~/.glyph/servers/node_modules/.bin
 pub fn find_server(command: &str) -> Option<std::path::PathBuf> {
     if command.starts_with("@/") {
@@ -369,7 +385,7 @@ pub fn find_server(command: &str) -> Option<std::path::PathBuf> {
         return ["", ".exe", ".cmd", ".bat"].iter().map(|e| std::path::PathBuf::from(format!("{p}{e}"))).find(|p| p.is_file());
     }
     if let Ok(p) = which::which(command) {
-        return Some(p);
+        return (!missing_rustup_component(&p)).then_some(p);
     }
     let bin = servers_dir().join("node_modules").join(".bin");
     let cwd = std::env::current_dir().ok()?;

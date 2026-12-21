@@ -79,10 +79,33 @@ const here = async (e: CatEntry): Promise<Plat> => {
 export type ServerRow = {
   key: string; name: string; langs: string; ids: string[]; desc: string; home?: string; kind?: string; version?: string;
   installed: boolean; active: string[]; busy: boolean; canInstall: boolean; how?: string; hay: string;
+  /** glyph installed it into ~/.glyph/servers and can take it out again */
+  canRemove: boolean;
   /** the server glyph picks by default for its languages */
   standard: boolean;
 };
 const installing = new Set<string>();
+const pkgName = (spec: string) => spec.replace(/(.)@[^@/]*$/, "$1");
+
+/** how to undo an install, and the path that proves glyph made it. gems install globally, so they stay */
+function removal(kind: string | undefined, p: Plat): { steps: string[][]; owned: string } | null {
+  const s = p.steps?.[0];
+  if (!s) return null;
+  if (s[0] === "mkdir") return { steps: [["rm", s[1]]], owned: s[1] };
+  if (kind === "pypi") return { steps: [["rm", s[3]]], owned: s[3] };
+  if (kind === "golang") return { steps: [["rm", p.check]], owned: p.check };
+  if (kind === "npm") {
+    const name = pkgName(s.slice(2).find(a => !a.startsWith("-") && a !== "@/") ?? "");
+    return name ? { steps: [["npm", "uninstall", "--prefix", "@/", "--no-fund", "--no-audit", name]], owned: `@/node_modules/${name}` } : null;
+  }
+  if (kind === "cargo") {
+    const args = s.slice(s.indexOf("--locked") + 1);
+    const name = args[0] === "--features" ? args[2] : args[0];
+    return name ? { steps: [["cargo", "uninstall", "--root", "@/cargo", name]], owned: p.check } : null;
+  }
+  if (kind === "nuget") return { steps: [["dotnet", "tool", "uninstall", "--tool-path", "@/dotnet", s[5]]], owned: p.check };
+  return null;
+}
 const baseName = (cmd: string) => cmd.split("/").pop()!.replace(/\.exe$/i, "");
 
 /** every known server with whether it's installed and which languages it serves right now */
@@ -100,43 +123,58 @@ export async function allServers(): Promise<ServerRow[]> {
     if (d) d.langs.push(l); else defaults.set(c.command, { langs: [l], conf: c });
   }
   const rows: (ServerRow & { checks: string[] })[] = [];
+  removals.clear();
   const taken = new Set<string>();
   for (const e of cat) {
     // a default that starts the same binary (rust-analyzer from rustup vs. from github) is the same server
     const same = defaults.has(e.cmd[0]) ? e.cmd[0] : defaults.has(baseName(e.cmd[0])) && e.cmd[0].startsWith("@/") ? baseName(e.cmd[0]) : "";
     if (same) taken.add(same);
     taken.add(e.cmd[0]);
+    const rm = removal(e.kind, e);
+    if (rm) removals.set(e.id, { ...rm, cmd: e.cmd[0] });
     rows.push({
       key: e.id, name: e.id, langs: e.langs.join(", "), ids: e.ids, desc: e.desc, home: e.home, kind: e.kind, version: e.version,
       installed: false, active: [...(activeBy.get(e.cmd[0]) ?? []), ...(same && same !== e.cmd[0] ? activeBy.get(same) ?? [] : [])],
-      busy: installing.has(e.id), standard: !!same, canInstall: !!e.steps, how: `${e.kind} ${e.version} into ~/.glyph/servers`, hay: "", checks: same ? [e.check, same] : [e.check],
+      busy: installing.has(e.id) || removing.has(e.id), standard: !!same, canInstall: !!e.steps, canRemove: false, how: `${e.kind} ${e.version} into ~/.glyph/servers`, hay: "", checks: same ? [e.check, same] : [e.check],
     });
   }
   for (const [cmd, { langs, conf }] of defaults) if (!taken.has(cmd)) {
     taken.add(cmd);
+    const rm = conf.npm && removal("npm", { cmd: [cmd], check: cmd, steps: [["npm", "install", "--prefix", "@/", ...conf.npm]] });
+    if (rm) removals.set(`glyph:${langs[0]}`, { ...rm, cmd });
     rows.push({
       key: `glyph:${langs[0]}`, name: conf.name ?? cmd, langs: langs.map(languageName).join(", "), ids: langs, desc: conf.via ?? "",
-      installed: false, active: activeBy.get(cmd) ?? [], busy: false, standard: true, canInstall: !!(conf.npm || conf.run),
+      installed: false, active: activeBy.get(cmd) ?? [], busy: removing.has(`glyph:${langs[0]}`), standard: true, canInstall: !!(conf.npm || conf.run), canRemove: false,
       how: conf.npm ? `npm install ${conf.npm.join(" ")}` : conf.run ?? conf.via, hay: "", checks: [cmd],
     });
   }
   for (const [cmd, langs] of activeBy) if (!taken.has(cmd)) {
-    rows.push({ key: `user:${cmd}`, name: baseName(cmd), langs: langs.join(", "), ids: langs, desc: "from lsp.servers in settings", installed: false, active: langs, busy: false, standard: false, canInstall: false, how: "not on PATH", hay: "", checks: [cmd] });
+    rows.push({ key: `user:${cmd}`, name: baseName(cmd), langs: langs.join(", "), ids: langs, desc: "from lsp.servers in settings", installed: false, active: langs, busy: false, standard: false, canInstall: false, canRemove: false, how: "not on PATH", hay: "", checks: [cmd] });
   }
   const flat = rows.flatMap(r => r.checks);
   const [found, dir] = await invoke<[boolean[], string]>("lsp_which", { commands: flat }).catch(() => [flat.map(() => false), ""] as [boolean[], string]);
   serversDir = dir;
   let i = 0;
-  return rows.map(({ checks, ...r }) => {
+  const out = rows.map(({ checks, ...r }) => {
     const ok = checks.map(() => found[i++]).some(Boolean);
     return { ...r, installed: ok, hay: `${r.name} ${r.langs} ${r.ids.join(" ")} ${r.desc}`.toLowerCase() };
   });
+  // only offer "remove" where the files really are in ~/.glyph/servers, not a copy on PATH
+  await Promise.all(out.filter(r => r.installed && removals.has(r.key)).map(async r => {
+    const p = atServers(removals.get(r.key)!.owned);
+    for (const c of [p, p + ".exe", p + ".cmd"]) if (await invoke<boolean>("path_exists", { path: c }).catch(() => false)) { r.canRemove = true; break; }
+  }));
+  return out;
 }
 let serversDir = "";
+const removals = new Map<string, { steps: string[][]; owned: string; cmd: string }>();
+const removing = new Set<string>();
+const atServers = (p: string) => (p.startsWith("@/") ? `${serversDir.replace(/[\\/]$/, "")}/${p.slice(2)}` : p);
 bus.on("lsp:status", async () => { setServerRows(await allServers()); bus.emit("lsp:status:done"); });
 bus.on("lsp:install", (lang: string) => void installServer(lang));
 bus.on("lsp:catalog-install", (id: string) => void installFromCatalog(id));
 bus.on("lsp:use", (id: string) => void useServer(id));
+bus.on("lsp:remove", (key: string) => void uninstallServer(key));
 listen<{ id: string; line: string }>("lsp://install", p => log("lsp", `[${p.id}] ${p.line}`, "dim"));
 
 /** runs the catalog's install steps in the rust core; the server then takes over languages that have none working */
@@ -158,6 +196,29 @@ export async function installFromCatalog(id: string) {
     toast(`${id}: ${String(err).slice(0, 200)}`, "err", 8000);
   } finally {
     installing.delete(id);
+    bus.emit("lsp:status");
+  }
+}
+
+/** stops the server, drops it from lsp.servers and deletes what glyph installed for it */
+export async function uninstallServer(key: string) {
+  const rm = removals.get(key);
+  if (!rm || removing.has(key)) return;
+  removing.add(key);
+  bus.emit("lsp:status");
+  try {
+    for (const [l] of [...servers]) if (serverConf(l)?.command === rm.cmd) { await invoke("lsp_stop", { language: l }).catch(() => {}); servers.delete(l); }
+    const all = { ...settings.get<Record<string, ServerConf>>("lsp.servers", {}) };
+    const mine = Object.keys(all).filter(l => all[l].command === rm.cmd);
+    if (mine.length) { for (const l of mine) delete all[l]; await settings.set("lsp.servers", all); }
+    await invoke("lsp_install", { id: key, steps: rm.steps });
+    toast(`${key.replace(/^glyph:/, "")} is uninstalled`, "ok");
+  } catch (err) {
+    log("lsp", `${key}: ${err}`, "warn");
+    toast(`${key}: ${String(err).slice(0, 200)}`, "err", 8000);
+  } finally {
+    removing.delete(key);
+    bus.emit("lsp", null);
     bus.emit("lsp:status");
   }
 }

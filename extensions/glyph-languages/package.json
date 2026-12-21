@@ -1,7 +1,7 @@
 {
   "name": "glyph-languages",
   "displayName": "glyph languages",
-  "description": "file types vs code doesn't ship, so their language servers can start: vue, svelte, astro, toml, zig, prisma, kotlin, elixir, nix",
+  "description": "file types vs code doesn't ship, so their language servers can start: vue, svelte, astro, toml (with highlighting), zig, prisma, kotlin, elixir, nix",
   "publisher": "vensin",
   "version": "0.1.0",
   "license": "MIT",
@@ -11,12 +11,15 @@
       { "id": "vue", "aliases": ["Vue"], "extensions": [".vue"] },
       { "id": "svelte", "aliases": ["Svelte"], "extensions": [".svelte"] },
       { "id": "astro", "aliases": ["Astro"], "extensions": [".astro"] },
-      { "id": "toml", "aliases": ["TOML"], "extensions": [".toml"], "filenames": ["Cargo.lock"] },
+      { "id": "toml", "aliases": ["TOML"], "extensions": [".toml"], "filenames": ["Cargo.lock", "Pipfile"], "configuration": "./toml.language-configuration.json" },
       { "id": "zig", "aliases": ["Zig"], "extensions": [".zig", ".zon"] },
       { "id": "prisma", "aliases": ["Prisma"], "extensions": [".prisma"] },
       { "id": "kotlin", "aliases": ["Kotlin"], "extensions": [".kt", ".kts"] },
       { "id": "elixir", "aliases": ["Elixir"], "extensions": [".ex", ".exs"] },
       { "id": "nix", "aliases": ["Nix"], "extensions": [".nix"] }
+    ],
+    "grammars": [
+      { "language": "toml", "scopeName": "source.toml", "path": "./syntaxes/toml.tmLanguage.json" }
     ]
   }
 }
