@@ -27,7 +27,10 @@ const files = [["glyph.exe", join(rel, "glyph.exe")]];
 // gnu builds load the webview2 loader at runtime, msvc builds link it in
 if (existsSync(join(rel, "WebView2Loader.dll"))) files.push(["WebView2Loader.dll", join(rel, "WebView2Loader.dll")]);
 const walk = (dir) => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
-for (const [src, dest] of Object.entries(conf.bundle.resources ?? {})) {
+// scripts/make-menu-package.mjs leaves the signed windows 11 menu package and its resources here
+const menu = join(root, "src-tauri/target/menu/tauri.conf.json");
+const extra = existsSync(menu) ? JSON.parse(readFileSync(menu, "utf8")).bundle.resources : {};
+for (const [src, dest] of Object.entries({ ...conf.bundle.resources, ...extra })) {
   const from = join(root, "src-tauri", src);
   if (statSync(from).isDirectory()) for (const f of walk(from)) files.push([join(dest, relative(from, f)).replaceAll("\\", "/"), f]);
   else files.push([dest, from]);

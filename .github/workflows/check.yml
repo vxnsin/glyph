@@ -20,3 +20,34 @@ jobs:
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: cargo build --manifest-path setup/Cargo.toml
+
+  # builds the windows 11 explorer menu package with a throwaway certificate and installs it on the runner
+  menu:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: throwaway certificate
+        shell: pwsh
+        run: |
+          $c = New-SelfSignedCertificate -Type Custom -Subject "CN=vxnsin" -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          $pw = ConvertTo-SecureString "ci" -AsPlainText -Force
+          Export-PfxCertificate -Cert $c -FilePath menu.pfx -Password $pw | Out-Null
+          Export-Certificate -Cert $c -FilePath menu.cer | Out-Null
+          Import-Certificate -FilePath menu.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          "MENU_CERT_PFX=$([Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\menu.pfx")))" >> $env:GITHUB_ENV
+          "MENU_CERT_PASSWORD=ci" >> $env:GITHUB_ENV
+      - run: node scripts/make-menu-package.mjs
+      - name: install the package
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\glyph"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item src-tauri\target\release\glyph_shell.dll $dir
+          Copy-Item "$env:WINDIR\System32\notepad.exe" "$dir\glyph.exe"
+          Add-AppxPackage -Path src-tauri\target\menu\glyph-shell.msix -ExternalLocation $dir -ErrorAction Stop
+          Get-AppxPackage -Name vxnsin.glyph.shell | Format-List Name, Version, SignatureKind, Status
+          Get-AppxPackage -Name vxnsin.glyph.shell | Remove-AppxPackage -ErrorAction Stop

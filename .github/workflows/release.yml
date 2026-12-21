@@ -1,7 +1,8 @@
 # builds glyph's own windows installer on a version tag (git tag v0.2.0 && git push --tags),
 # signs it for the updater and publishes a github release with latest.json.
 # needs repo secrets TAURI_SIGNING_PRIVATE_KEY (contents of ~/.tauri/glyph.key) and
-# TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty if the key has none).
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty if the key has none), and for the windows 11 explorer menu
+# MENU_CERT_PFX (base64 of ~/.tauri/glyph-menu.pfx) and MENU_CERT_PASSWORD (~/.tauri/glyph-menu.password).
 # a manual run builds the same files and keeps them as a workflow artifact instead of releasing.
 name: release
 on:
@@ -30,6 +31,10 @@ jobs:
             src-tauri
             setup
       - run: npm ci
+      - run: node scripts/make-menu-package.mjs
+        env:
+          MENU_CERT_PFX: ${{ secrets.MENU_CERT_PFX }}
+          MENU_CERT_PASSWORD: ${{ secrets.MENU_CERT_PASSWORD }}
       - name: release notes
         shell: bash
         run: |
