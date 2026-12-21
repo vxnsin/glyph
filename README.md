@@ -36,9 +36,11 @@ glyph has a Rust core (Tauri) and a CodeMirror 6 front end, and it borrows its l
 
 ## Install
 
-Download `glyph_<version>_x64-setup.exe` from [Releases](https://github.com/vxnsin/glyph/releases) and run it. It installs for the current user, so you don't need admin rights. The installer isn't code-signed, so SmartScreen will warn you the first time. Click "More info", then "Run anyway".
+Download `glyph_<version>_x64-setup.exe` from [Releases](https://github.com/vxnsin/glyph/releases) and run it. The setup is glyph's own installer, in the same black-and-red terminal style as the editor. It installs to `%LOCALAPPDATA%\glyph` for the current user, so you don't need admin rights, and asks whether you want a desktop shortcut, the "Open with glyph" Explorer entries and the file type registrations. The setup isn't code-signed, so SmartScreen will warn you the first time. Click "More info", then "Run anyway".
 
-glyph updates itself from GitHub Releases. It checks when it starts and once a day after that. It can install an update on its own, but it always asks before restarting.
+To remove glyph, go to Windows Settings › Apps, or run `uninstall.exe` in the install folder. Your settings and extensions in `~/.glyph` stay unless you tick the box to delete them.
+
+glyph updates itself from GitHub Releases. It checks when it starts and once a day after that. When a new version is out, a panel shows its changelog. glyph checks the downloaded setup against its release key before running it, then saves your files and closes. The setup swaps the files and starts glyph again. With `update.autoInstall` on, the download starts by itself, but glyph still asks before restarting.
 
 Extensions run in Node, so `node` (18 or newer) has to be on `PATH`. Language servers installed through glyph use npm.
 
@@ -92,7 +94,7 @@ Other scripts:
 ```sh
 npm run dev        # UI only, in the browser, with demo files (no rust needed)
 npm run typecheck  # tsc for the UI and for the extension host
-npm run tauri build                              # NSIS installer in src-tauri/target/release/bundle
+npm run build:setup                              # installer in src-tauri/target/release/bundle/setup
 cargo test --manifest-path src-tauri/Cargo.toml
 node scripts/host-smoke.mjs <unpacked extension>...   # runs extensions headless
 ```
@@ -244,13 +246,14 @@ src/              web ui: editor.ts, textmate.ts, theme.ts, exthost.ts, lsp.ts, 
 src-tauri/src/    rust core: docs.rs, fs.rs, pty.rs, lsp.rs, exthost.rs, extensions.rs, git.rs, discord.rs, shell.rs, search.rs
 exthost/src/      extension host: host.ts, api.ts (the vscode shim), types.ts, documents.ts
 extensions/       built-in extensions: themes, icon theme, grammars
+setup/            the windows installer and uninstaller: rust, win32 and gdi, no web view
 scripts/          icon, wordmark and theme generators, lsp catalog builder, fetch-builtins.mjs, headless extension smoke test
 ```
 
 <details>
 <summary><b>Releasing</b></summary>
 
-`.github/workflows/release.yml` builds the installer when a `v*` tag is pushed. It signs the update bundle and publishes a GitHub release with `latest.json`, which the updater reads.
+`.github/workflows/release.yml` builds the installer with `scripts/build-setup.mjs` when a `v*` tag is pushed. It signs the setup and publishes a GitHub release with `latest.json`, which the updater reads, and the commits since the last tag as notes. The tag has to match the version in `tauri.conf.json`.
 
 The workflow needs:
 
