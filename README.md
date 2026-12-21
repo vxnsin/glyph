@@ -99,7 +99,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 node scripts/host-smoke.mjs <unpacked extension>...   # runs extensions headless
 ```
 
-When glyph runs from source, the toggle under settings › windows writes the same Explorer context menu entries as the installer. It only touches the current user and needs no admin rights. Uninstalling removes them.
+When glyph runs from source, the toggle under settings › windows writes the same Explorer context menu entries as the setup. The classic entries only touch the current user. Builds from source don't carry the signed menu package, so they only get the classic entry.
 
 ## VS Code extensions
 
