@@ -1,42 +1,83 @@
-# glyph
+<p align="center">
+  <img src="docs/wordmark.svg" alt="glyph" width="760">
+</p>
 
-› every glyph counts.
+<p align="center">
+  <b>every glyph counts.</b><br>
+  A code editor for Windows with a terminal look. It runs VS Code extensions.
+</p>
 
-glyph is a code editor for Windows with a Rust core (Tauri) and a CodeMirror 6 front end. It looks like [vensin.dev](https://vensin.dev): black background, one red accent, JetBrains Mono, ASCII effects. It installs VS Code extensions from Open VSX and runs them in a separate Node process that provides the `vscode` API.
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-windows-000?style=flat-square&labelColor=000&color=ff2a2a" alt="platform: windows">
+  <img src="https://img.shields.io/badge/core-rust%20%2B%20tauri%202-000?style=flat-square&labelColor=000&color=ff2a2a" alt="core: rust + tauri 2">
+  <img src="https://img.shields.io/badge/extensions-open%20vsx-000?style=flat-square&labelColor=000&color=ff2a2a" alt="extensions: open vsx">
+  <img src="https://img.shields.io/badge/license-MIT-000?style=flat-square&labelColor=000&color=ff2a2a" alt="license: MIT">
+</p>
 
-![editor](docs/screenshots/editor.jpg)
+<p align="center">
+  <a href="#install">install</a> ·
+  <a href="#features">features</a> ·
+  <a href="#vs-code-extensions">extensions</a> ·
+  <a href="#language-servers">language servers</a> ·
+  <a href="#keys">keys</a> ·
+  <a href="#how-it-works">how it works</a>
+</p>
+
+![glyph with a rust file open](docs/screenshots/editor.jpg)
+
+glyph has a Rust core (Tauri) and a CodeMirror 6 front end, and it borrows its look from [vensin.dev](https://vensin.dev): black background, one red accent, JetBrains Mono, ASCII effects. Extensions come from Open VSX and run in a separate Node process that provides the `vscode` API.
 
 | | |
 |---|---|
 | ![start screen](docs/screenshots/start.jpg) | ![source control](docs/screenshots/git.jpg) |
 | start screen on a plain launch | source control with GitHub |
 | ![extension page](docs/screenshots/extension-page.jpg) | ![discord settings](docs/screenshots/settings-discord.jpg) |
-| every extension opens as its own tab | Discord presence settings with a live preview |
+| every extension opens as its own tab | Discord presence with a live preview |
 
-The screenshots were taken in the desktop app.
+## Install
 
-## What it does
+Download `glyph_<version>_x64-setup.exe` from [Releases](https://github.com/vxnsin/glyph/releases) and run it. It installs for the current user, so you don't need admin rights. The installer isn't code-signed, so SmartScreen will warn you the first time. Click "More info", then "Run anyway".
 
-- Opens folders and files, with tabs, a file tree using Material icons, editing, saving and a command palette (`ctrl+shift+p`, `ctrl+p` for files, `:` for a line).
-- Highlights code with TextMate grammars, using the engine VS Code uses. Grammars for more than 30 languages ship with it.
-- Searches and replaces across the whole folder (`ctrl+shift+f`) with match case, whole word, regular expressions (`$1` in the replacement) and include/exclude globs. The search runs in the Rust core, skips `.git`, `node_modules`, `target`, `dist` and binary files, and reads unsaved text from open files. Replacing changes open files in the editor, where you can undo it, and writes closed files straight to disk.
-- Splits the editor in two (`ctrl+\`, or "open to the side" on a tab). Both sides can show the same file and stay in sync; each side keeps its own undo history.
-- Has a terminal (`` ctrl+` ``) backed by a real pty that runs your default shell.
-- Includes a source control view: changes, staging, commits, pull and push, plus a link to the GitHub repo.
-- Offers IntelliSense through language servers: completion, hover, diagnostics, go to definition and formatting. When you open a file whose server is missing, a popup in the bottom right offers to install it. That popup has install and ignore buttons and a "don't remind me" box, and it can be closed.
-- Comes with 11 color themes and works with any VS Code color or icon theme from Open VSX.
-- Shows what you're working on in Discord (Rich Presence). Every line of the presence can be edited with placeholders, and the settings page shows a live preview.
-- Adds "open with glyph" to the Explorer context menu for files, folders and folder backgrounds. The installer also registers glyph for "Open with", so it can be the default app for code files. Opening a second file sends it to the window that is already open.
-- Opens to a start screen only on a plain launch. Started with a file or folder, it goes straight to the editor.
-- Updates itself from GitHub Releases. It checks on start and once a day; installing can happen without asking, but glyph always asks before it restarts.
+glyph updates itself from GitHub Releases. It checks when it starts and once a day after that. It can install an update on its own, but it always asks before restarting.
 
-## Install and run
+Extensions run in Node, so `node` (18 or newer) has to be on `PATH`. Language servers installed through glyph use npm.
 
-From source you need:
+## Features
 
-- Rust (stable). On Windows that means the MSVC toolchain with the "Desktop development with C++" build tools.
-- Node.js 18 or newer. The extension host is a Node process, so `node` has to be on `PATH` when glyph runs. npm is also used to install language servers.
-- WebView2, which comes with Windows 11. See the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+### Editing
+
+- Folders and files with tabs, a file tree with Material icons, and a command palette (`ctrl+shift+p`, `ctrl+p` for files, `:` for a line).
+- Highlighting with TextMate grammars, using the same engine as VS Code. Grammars for more than 30 languages ship with glyph.
+- Split editor (`ctrl+\`, or "open to the side" on a tab). Both sides can show the same file and stay in sync, and each side has its own undo history.
+- Search and replace across the folder (`ctrl+shift+f`) with match case, whole word, regex (`$1` in the replacement) and include/exclude globs. The search runs in the Rust core. It skips `.git`, `node_modules`, `target`, `dist` and binary files, and it reads unsaved text from open files. Replacing edits open files in the editor, where you can undo it, and writes closed files straight to disk.
+
+### Code intelligence
+
+- Completion, hover, diagnostics, go to definition and formatting through language servers.
+- If you open a file and its server is missing, a popup offers to install it. You can ignore it or tell it not to ask again.
+
+### Tools
+
+- A terminal (`` ctrl+` ``) on a real pty that runs your default shell.
+- Source control: changes, staging, commits, pull and push, plus a link to the GitHub repo.
+- 11 color themes built in. Any VS Code color or icon theme from Open VSX works too.
+- Discord Rich Presence. You can edit every line of it with placeholders, and the settings page shows a live preview.
+
+### Windows
+
+- "open with glyph" in the Explorer context menu for files, folders and folder backgrounds.
+- The installer registers glyph under "Open with", so you can make it the default app for code files. A second file you open goes to the window that's already running.
+- A plain launch shows the start screen. If you start glyph with a file or folder, it opens the editor directly.
+
+Settings live in `~/.glyph/settings.json`, extensions in `~/.glyph/extensions/` and npm-installed language servers in `~/.glyph/servers/`. The settings page (`ctrl+,`) edits all of it, including settings that extensions contribute.
+
+## Build from source
+
+You need:
+
+- Rust (stable). On Windows the MSVC toolchain with the "Desktop development with C++" build tools is the usual setup.
+- Node.js 18 or newer.
+- WebView2, which ships with Windows 11. See the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
 ```sh
 git clone https://github.com/vxnsin/glyph.git
@@ -52,63 +93,78 @@ npm run dev        # UI only, in the browser, with demo files (no rust needed)
 npm run typecheck  # tsc for the UI and for the extension host
 npm run tauri build                              # NSIS installer in src-tauri/target/release/bundle
 cargo test --manifest-path src-tauri/Cargo.toml
-node scripts/host-smoke.mjs <unpacked extension>...   # runs extensions headless, see below
+node scripts/host-smoke.mjs <unpacked extension>...   # runs extensions headless
 ```
 
-glyph keeps its settings in `~/.glyph/settings.json`, installed extensions in `~/.glyph/extensions/` and language servers installed through npm in `~/.glyph/servers/`. The settings page (`ctrl+,`) edits all of it, including the settings that extensions contribute.
+When glyph runs from source, the toggle under settings › windows writes the same Explorer context menu entries as the installer. It only touches the current user and needs no admin rights. Uninstalling removes them.
 
-### Explorer integration
+## VS Code extensions
 
-The installer adds "open with glyph" for files, folders and the empty space inside a folder, and it registers file types for "Open with". When glyph runs from source, the toggle under settings › windows writes the same context menu entries (current user only, no admin rights). Uninstalling removes them.
+You can install extensions from a `.vsix` file or from [Open VSX](https://open-vsx.org) in the extensions view. Click one and its page opens as a tab with the README, version, downloads, license and what it contributes. glyph doesn't use the Microsoft marketplace, because its terms only allow Microsoft's own products.
 
-### Releases and auto-update
+Anything the API shim doesn't implement goes through a proxy. The call returns something harmless, gets logged under output › extension host, and the extensions view lists it under "api gaps hit". So one missing function doesn't break an extension's whole `activate()`.
 
-`.github/workflows/release.yml` builds the installer when a `v*` tag is pushed, signs the update bundle and publishes a GitHub release with `latest.json`. The updater reads that file.
+<details>
+<summary><b>Bundled extensions</b></summary>
 
-Before the first release:
+| Extension | What it adds |
+|---|---|
+| `vensin.glyph-theme` | the glyph themes: crimson (default), phosphor, paper |
+| Dracula, One Dark Pro, Tokyo Night, Catppuccin, Nord, GitHub, Gruvbox, Rosé Pine | color themes, all MIT, from Open VSX |
+| `pkief.material-icon-theme` | file and folder icons |
+| VS Code's language extensions (MIT, Microsoft) | grammars and language configuration for Rust, TypeScript, JavaScript, JSON, Markdown, CSS, SCSS, Less, HTML, Python, YAML, Go, C/C++, C#, Java, PHP, Ruby, Lua, Dart, Swift, Shell, PowerShell, Batch, Docker, SQL, Make, Perl, R, F#, Groovy, INI, XML, diff, log |
+| `glyph-languages` | language ids for Vue, Svelte, Astro, TOML, Zig, Prisma, Kotlin, Elixir and Nix, so their servers can attach |
 
-1. Make the repository public. GitHub only serves release files of private repos to signed-in users, so the updater can't see them otherwise.
-2. Add two repository secrets: `TAURI_SIGNING_PRIVATE_KEY` with the contents of `~/.tauri/glyph.key`, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, left empty. The key stays out of the repo. Without it, nobody can publish an update that glyph will accept.
-3. Raise the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then `git tag v0.2.0 && git push --tags`.
+`node scripts/fetch-builtins.mjs` downloads them again from Open VSX.
 
-## Architecture
+</details>
 
+<details>
+<summary><b>Tested extensions</b></summary>
+
+| Extension | Kind | Result |
+|---|---|---|
+| `dracula-theme.theme-dracula` | color theme | installed from Open VSX in the desktop app; the editor and UI switched to it |
+| `Tyriar.sort-lines` 1.12.0 | commands, configuration | installed from Open VSX in the desktop app; "sort lines (reverse)" gave the right order. The headless smoke test passes for `sortLines`, `sortLinesUnique` and `sortLinesLineLength` |
+| `wmaurer.change-case` 1.0.0 | commands, quick pick | snake, pascal and constant case work on selections in the headless smoke test |
+| VS Code's language extensions | grammars, language config | highlighting checked for Rust, TypeScript and Markdown; comment toggling and bracket pairs come from their `language-configuration.json` |
+
+The smoke test (`scripts/host-smoke.mjs`) starts the real extension host, plays the editor's side of the protocol, runs the commands and compares the resulting text:
+
+```sh
+node scripts/host-smoke.mjs path/to/Tyriar.sort-lines-1.12.0/extension path/to/wmaurer.change-case-1.0.0/extension
 ```
-┌──────────────────────────── tauri window ─────────────────────────────┐
-│  web ui (typescript, codemirror 6, xterm.js)                          │
-│  tabs · tree · palette · panel · settings · textmate highlighting     │
-└──────────────┬───────────────────────────────────────┬────────────────┘
-               │ invoke / events                       │ json lines (relayed)
-┌──────────────┴──────────────── rust core ────────────┴────────────────┐
-│  docs (ropey)  fs  pty  lsp client  ext manager  git  discord  shell  │
-└───────┬─────────────────────────┬──────────────────────────┬──────────┘
-        │ stdio, content-length    │ stdio, json lines        │ unzip .vsix
-   language servers          node extension host        ~/.glyph/extensions
-   (rust-analyzer, …)        require("vscode") → shim
-```
 
-Why it's built this way:
+</details>
 
-- **Tauri with a web UI.** The look comes from a website: CSS custom properties, `color-mix()`, stepped animations, an ASCII plasma drawn into `<pre>` elements. A web view gets all of that for free. With a native Rust UI (egui, iced) the style would have to be rebuilt by hand, and some font rendering detail would be lost. Tauri keeps the binary small and gives the Rust side direct access to processes and files.
-- **The rope lives in Rust.** Every edit in CodeMirror goes to the core as a change set (UTF-16 offsets, the unit CodeMirror and LSP both use). The core applies it to a `ropey` rope. That rope is what gets saved, and it's what language servers and the extension host see. CodeMirror is the view and the input layer. Conversion between char indices, UTF-16 offsets and LSP positions happens in one place (`src-tauri/src/docs.rs`, with tests).
-- **Highlighting with vscode-textmate.** Extensions ship TextMate grammars, and the only way to read them faithfully is the engine VS Code uses: `vscode-textmate` with Oniguruma compiled to WASM. Tokens become CodeMirror decorations with one CSS class per theme color, so switching themes swaps a stylesheet. glyph caches the rule stack for each line, so an edit only re-tokenizes from the changed line down.
-- **Themes drive the whole UI.** A VS Code color theme sets the token colors plus a few base colors (`--mo-bg`, `--mo-fg`, `--mo-accent`, the selection). Every grey and accent shade comes from those through `color-mix()`, the way the [mosaic](#credits) component library does it. A theme therefore recolors the title bar, the palette and the menus too.
-- **The extension host is plain Node.** Extensions are CommonJS modules that call `require("vscode")`. The host hooks Node's module loader and hands them a shim. It talks to the UI with JSON lines over stdio, and the Rust core starts it and relays the messages. Document open, change and close events come straight from the core, so the host always matches the rope. A crashing extension takes down the host process, not the editor.
-- **LSP in Rust, not through extensions.** Most language extensions start their server through `vscode-languageclient`, which needs a large part of the API. glyph has its own small LSP client in the core instead (`src-tauri/src/lsp.rs`) and a catalog of servers (`src/lsp.ts`). A server starts when a file of its language opens. If it exits, pending requests fail right away with the last lines it wrote to stderr.
+<details>
+<summary><b>API coverage</b></summary>
 
-### Repository layout
+Supported means it behaves like VS Code in the common cases. Partial means it exists, and the notes list the gaps.
 
-```
-src/              web ui: editor.ts, textmate.ts, theme.ts, exthost.ts, lsp.ts, presence.ts, updater.ts, ui/*
-src-tauri/src/    rust core: docs.rs, fs.rs, pty.rs, lsp.rs, exthost.rs, extensions.rs, git.rs, discord.rs, shell.rs, search.rs
-exthost/src/      extension host: host.ts, api.ts (the vscode shim), types.ts, documents.ts
-extensions/       built-in extensions: themes, icon theme, grammars
-scripts/          icon and theme generators, fetch-builtins.mjs, headless extension smoke test
-```
+| Area | State | Notes |
+|---|---|---|
+| Activation | supported | `*`, `onStartupFinished`, `onCommand`, `onLanguage`, `workspaceContains`, implicit activation from contributed commands and languages |
+| `contributes` | partial | languages, grammars (with injections and embedded languages), color and icon themes, snippets, commands, keybindings, `editor/context` menus, configuration (shown on the settings page). Not read: views, viewsContainers, debuggers, taskDefinitions, walkthroughs, semantic token rules |
+| `commands` | supported | register, registerTextEditorCommand, execute (also editor commands like `workbench.action.files.save`), getCommands, `setContext` |
+| `window` | partial | messages with buttons, quick pick (single), input box, status bar items, output channels (incl. log channels), activeTextEditor and its events, showTextDocument, withProgress (status bar only), createTerminal/sendText. Missing: webviews, tree views, decorations, multi-select quick pick UI, notifications with progress |
+| `TextEditor` | partial | selections, edit(), insertSnippet, revealRange. `setDecorations` is a no-op |
+| `workspace` | partial | workspaceFolders, textDocuments, open/change/save/close events, getConfiguration (get/has/inspect/update), openTextDocument, applyEdit (open and closed files), fs, findFiles (glob subset), asRelativePath. File watchers never fire. No content or file system providers |
+| `languages` | partial | completion, hover, definition and document formatting providers, diagnostic collections, getLanguages, match. Missing: code actions, code lens, rename, references, symbols, signature help, semantic tokens, inlay hints, folding ranges |
+| `vscode-languageclient` | not supported | extensions that start their language server this way fail to activate. glyph's own LSP client covers those languages |
+| `env` | partial | clipboard, appName, machineId, shell. `openExternal` opens web and mail links in the browser and copies anything else |
+| `extensions` | supported | getExtension, all, exports of activated extensions |
+| debug, tasks, scm, tests, notebooks, comments, authentication | missing | calls return inert stubs |
+| Web extensions (`browser` entry only) | not supported | their contributions (themes, grammars) still load, their code doesn't run |
+
+</details>
 
 ## Language servers
 
-glyph looks for a server on `PATH` first, then in `~/.glyph/servers`. The install button runs the command shown below in the terminal panel, waits until the server can be found and then starts it.
+glyph looks for a server on `PATH` first, then in `~/.glyph/servers`. The install button runs the command from the table below in the terminal panel, waits until the server shows up and starts it. You can override each entry under `lsp.servers` in settings.
+
+<details>
+<summary><b>Server catalog</b></summary>
 
 | Language | Server | Installed with |
 |---|---|---|
@@ -129,61 +185,9 @@ glyph looks for a server on `PATH` first, then in `~/.glyph/servers`. The instal
 | Ruby | ruby-lsp | `gem install` |
 | Dart, Lua, Zig, Java, Kotlin, Elixir, Swift, Nix | dart, lua-language-server, zls, jdtls, kotlin-language-server, elixir-ls, sourcekit-lsp, nil | the popup says where to get it |
 
-Each entry can be overridden under `lsp.servers` in settings.
+</details>
 
-Tested in the desktop app: rust-analyzer (hover on `ropey::Rope` shows its docs) and typescript-language-server, installed from the popup with npm, then started automatically, with hover showing types.
-
-## VS Code extensions
-
-Extensions install from a `.vsix` file or from [Open VSX](https://open-vsx.org), through the extensions view on the left. Clicking an extension opens its page as a tab with the README, version, downloads, license and what it contributes. The Microsoft marketplace isn't used, because its terms only allow Microsoft's own products.
-
-### Bundled
-
-| Extension | What it adds |
-|---|---|
-| `vensin.glyph-theme` | the glyph themes: crimson (default), phosphor, paper |
-| Dracula, One Dark Pro, Tokyo Night, Catppuccin, Nord, GitHub, Gruvbox, Rosé Pine | color themes, all MIT, from Open VSX |
-| `pkief.material-icon-theme` | file and folder icons |
-| VS Code's language extensions (MIT, Microsoft) | grammars and language configuration for Rust, TypeScript, JavaScript, JSON, Markdown, CSS, SCSS, Less, HTML, Python, YAML, Go, C/C++, C#, Java, PHP, Ruby, Lua, Dart, Swift, Shell, PowerShell, Batch, Docker, SQL, Make, Perl, R, F#, Groovy, INI, XML, diff, log |
-| `glyph-languages` | language ids for Vue, Svelte, Astro, TOML, Zig, Prisma, Kotlin, Elixir and Nix, so their servers can attach |
-
-`node scripts/fetch-builtins.mjs` downloads these again from Open VSX.
-
-### Tested
-
-| Extension | Kind | Result |
-|---|---|---|
-| `dracula-theme.theme-dracula` | color theme | installed from Open VSX in the desktop app; the editor and UI switched to it |
-| `Tyriar.sort-lines` 1.12.0 | commands, configuration | installed from Open VSX in the desktop app; "sort lines (reverse)" produced the right order. The headless smoke test also passes for `sortLines`, `sortLinesUnique` and `sortLinesLineLength` |
-| `wmaurer.change-case` 1.0.0 | commands, quick pick | snake, pascal and constant case work on selections in the headless smoke test |
-| VS Code's language extensions | grammars, language config | highlighting checked for Rust, TypeScript and Markdown; comment toggling and bracket pairs come from their `language-configuration.json` |
-
-The smoke test (`scripts/host-smoke.mjs`) starts the real extension host, plays the editor's side of the protocol, runs the commands and compares the resulting text:
-
-```sh
-node scripts/host-smoke.mjs path/to/Tyriar.sort-lines-1.12.0/extension path/to/wmaurer.change-case-1.0.0/extension
-```
-
-### API coverage
-
-Supported means it behaves like VS Code for the common cases. Partial means it exists, with the gaps listed.
-
-| Area | State | Notes |
-|---|---|---|
-| Activation | supported | `*`, `onStartupFinished`, `onCommand`, `onLanguage`, `workspaceContains`, implicit activation from contributed commands and languages |
-| `contributes` | partial | languages, grammars (with injections and embedded languages), color and icon themes, snippets, commands, keybindings, `editor/context` menus, configuration (shown on the settings page). Not read: views, viewsContainers, debuggers, taskDefinitions, walkthroughs, semantic token rules |
-| `commands` | supported | register, registerTextEditorCommand, execute (also editor commands like `workbench.action.files.save`), getCommands, `setContext` |
-| `window` | partial | messages with buttons, quick pick (single), input box, status bar items, output channels (incl. log channels), activeTextEditor and its events, showTextDocument, withProgress (status bar only), createTerminal/sendText. Missing: webviews, tree views, decorations, multi-select quick pick UI, notifications with progress |
-| `TextEditor` | partial | selections, edit(), insertSnippet, revealRange. `setDecorations` is a no-op |
-| `workspace` | partial | workspaceFolders, textDocuments, open/change/save/close events, getConfiguration (get/has/inspect/update), openTextDocument, applyEdit (open and closed files), fs, findFiles (glob subset), asRelativePath. File watchers never fire. No content or file system providers |
-| `languages` | partial | completion, hover, definition and document formatting providers, diagnostic collections, getLanguages, match. Missing: code actions, code lens, rename, references, symbols, signature help, semantic tokens, inlay hints, folding ranges |
-| `vscode-languageclient` | not supported | extensions that start their language server this way fail to activate. glyph's own LSP client covers those languages instead |
-| `env` | partial | clipboard, appName, machineId, shell. `openExternal` opens web and mail links in the browser and copies anything else |
-| `extensions` | supported | getExtension, all, exports of activated extensions |
-| debug, tasks, scm, tests, notebooks, comments, authentication | missing | calls return inert stubs |
-| Web extensions (`browser` entry only) | not supported | their contributions (themes, grammars) still load, their code doesn't run |
-
-Anything the shim doesn't implement goes through a proxy. The call returns something harmless, gets logged under output › extension host, and the extensions view lists it under "api gaps hit". One missing function doesn't kill an extension's whole `activate()`.
+Tested in the desktop app: rust-analyzer (hovering `ropey::Rope` shows its docs) and typescript-language-server, installed from the popup with npm and started automatically, with hover showing types.
 
 ## Keys
 
@@ -196,29 +200,66 @@ Anything the shim doesn't implement goes through a proxy. The call returns somet
 | `ctrl+\` / `ctrl+1` / `ctrl+2` | split editor / focus left / focus right |
 | `` ctrl+` `` | terminal |
 | `ctrl+b` / `ctrl+j` | sidebar / panel |
-| `ctrl+shift+e` / `ctrl+shift+f` / `ctrl+shift+g` / `ctrl+shift+x` | files / search / source control / extensions |
+| `ctrl+shift+e` / `f` / `g` / `x` | files / search / source control / extensions |
 | `alt+1` / `alt+2` | editor / settings |
 | `ctrl+,` | settings |
 | `ctrl+k t` | color theme |
 | `f12`, `ctrl+click` | go to definition |
 | `shift+alt+f` | format document |
 
-Right-click opens glyph's own menu. Shift+right-click gives the native one.
+Right-click opens glyph's own menu. Shift+right-click opens the native one.
 
-## Not done yet
+## How it works
 
-- Multi-root workspaces, more than two editor sides.
-- The API areas marked missing above, `vscode-languageclient` most of all.
-- Semantic highlighting.
-- Code signing for the installer, so Windows SmartScreen doesn't warn on first run.
-- macOS and Linux builds. The code is cross-platform, but the explorer integration, the release workflow and the tests only cover Windows.
+```
+┌──────────────────────────── tauri window ─────────────────────────────┐
+│  web ui (typescript, codemirror 6, xterm.js)                          │
+│  tabs · tree · palette · panel · settings · textmate highlighting     │
+└──────────────┬───────────────────────────────────────┬────────────────┘
+               │ invoke / events                       │ json lines (relayed)
+┌──────────────┴──────────────── rust core ────────────┴────────────────┐
+│  docs (ropey)  fs  pty  lsp client  ext manager  git  discord  shell  │
+└───────┬─────────────────────────┬──────────────────────────┬──────────┘
+        │ stdio, content-length    │ stdio, json lines        │ unzip .vsix
+   language servers          node extension host        ~/.glyph/extensions
+   (rust-analyzer, …)        require("vscode") → shim
+```
+
+- **Tauri with a web UI.** The look comes from a website: CSS custom properties, `color-mix()`, stepped animations, an ASCII plasma drawn into `<pre>` elements. A web view gets all of that for free. A native Rust UI (egui, iced) would mean rebuilding the style by hand and losing some font rendering detail. Tauri uses the WebView2 that Windows already has instead of bundling Chromium, which keeps the binary small, and it gives the Rust side direct access to processes and files.
+- **The rope lives in Rust.** Every edit in CodeMirror goes to the core as a change set in UTF-16 offsets, the unit CodeMirror and LSP both use. The core applies it to a `ropey` rope, and that rope is what gets saved and what language servers and the extension host see. CodeMirror handles display and input. All conversion between char indices, UTF-16 offsets and LSP positions happens in `src-tauri/src/docs.rs`, which has tests.
+- **Highlighting with vscode-textmate.** Extensions ship TextMate grammars, and only VS Code's engine reads them faithfully: `vscode-textmate` with Oniguruma compiled to WASM. Tokens become CodeMirror decorations with one CSS class per theme color, so switching themes swaps a stylesheet. glyph caches the rule stack per line, so an edit only re-tokenizes from the changed line down.
+- **Themes color the whole UI.** A VS Code color theme sets the token colors plus a few base colors (`--mo-bg`, `--mo-fg`, `--mo-accent`, the selection). Every grey and accent shade is derived from those with `color-mix()`, the way the [mosaic](#credits) component library does it, so a theme also recolors the title bar, the palette and the menus.
+- **The extension host is plain Node.** Extensions are CommonJS modules that call `require("vscode")`. The host hooks Node's module loader and hands them a shim. It talks JSON lines over stdio, and the Rust core starts it and relays its messages. Document open, change and close events come straight from the core, so the host always matches the rope. If an extension crashes, it takes down the host process and the editor keeps running.
+- **LSP in Rust.** Most language extensions start their server through `vscode-languageclient`, which needs a large part of the API. glyph has a small LSP client of its own in the core (`src-tauri/src/lsp.rs`) and a catalog of servers (`src/lsp.ts`). A server starts when you open a file in its language. If it exits, pending requests fail right away with the last lines it wrote to stderr.
+
+```
+src/              web ui: editor.ts, textmate.ts, theme.ts, exthost.ts, lsp.ts, presence.ts, updater.ts, ui/*
+src-tauri/src/    rust core: docs.rs, fs.rs, pty.rs, lsp.rs, exthost.rs, extensions.rs, git.rs, discord.rs, shell.rs, search.rs
+exthost/src/      extension host: host.ts, api.ts (the vscode shim), types.ts, documents.ts
+extensions/       built-in extensions: themes, icon theme, grammars
+scripts/          icon, wordmark and theme generators, fetch-builtins.mjs, headless extension smoke test
+```
+
+<details>
+<summary><b>Releasing</b></summary>
+
+`.github/workflows/release.yml` builds the installer when a `v*` tag is pushed. It signs the update bundle and publishes a GitHub release with `latest.json`, which the updater reads.
+
+The workflow needs:
+
+1. A public repository. GitHub only serves release files of private repos to signed-in users, so the updater can't reach them otherwise.
+2. Two repository secrets: `TAURI_SIGNING_PRIVATE_KEY` with the contents of `~/.tauri/glyph.key`, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, left empty. The key never goes into the repo. Without it nobody can publish an update that glyph will accept.
+
+To release, raise the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then run `git tag v0.2.0 && git push --tags`.
+
+</details>
 
 ## Credits
 
-The look comes from vensin.dev and its component library mosaic. `src/styles/mosaic.css` and `src/fx/` are copied from mosaic. The bundled `extensions/vscode.*` folders are VS Code's built-in language extensions, MIT licensed by Microsoft (see `LICENSE-vscode.txt` in each folder). The bundled themes and the Material icon theme keep their own MIT licenses in their folders. All of them were downloaded from Open VSX.
-
-made with ♥ by [vensin](https://vensin.dev)
+The look comes from vensin.dev and its component library mosaic. `src/styles/mosaic.css` and `src/fx/` are copied from mosaic. The bundled `extensions/vscode.*` folders are VS Code's built-in language extensions, MIT licensed by Microsoft (see `LICENSE-vscode.txt` in each folder). The bundled themes and the Material icon theme keep their own MIT licenses in their folders. All of them came from Open VSX.
 
 ## License
 
 MIT
+
+<p align="center"><sub>made with ♥ by <a href="https://vensin.dev">vensin</a></sub></p>
