@@ -25,7 +25,7 @@ run("cargo", ["build", "--release", "-p", "glyph-shell", "--manifest-path", join
 rmSync(out, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 const version = JSON.parse(readFileSync(join(tauri, "tauri.conf.json"), "utf8")).version.split(/[.-]/).slice(0, 3).join(".") + ".0";
-writeFileSync(join(stage, "AppxManifest.xml"), readFileSync(join(tauri, "windows", "menu", "AppxManifest.xml"), "utf8").replace("$VERSION", version));
+writeFileSync(join(stage, "AppxManifest.xml"), readFileSync(join(tauri, "windows", "menu", "AppxManifest.xml"), "utf8").replace(`Version="$VERSION"`, `Version="${version}"`));
 copyFileSync(join(tauri, "icons", "Square44x44Logo.png"), join(stage, "logo.png"));
 
 const msix = join(out, "glyph-shell.msix");
