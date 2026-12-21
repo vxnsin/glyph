@@ -77,9 +77,21 @@ Extensions run in Node, so `node` (18 or newer) has to be on `PATH`. Language se
 ### Tools
 
 - A terminal (`` ctrl+` ``) on a real pty that runs your default shell.
-- Source control: changes, staging, commits, pull and push, plus a link to the GitHub repo.
+- Source control: changes, staging, commits, pull and push, plus a link to the GitHub repo and the commit graph.
 - 11 color themes built in. Any VS Code color or icon theme from Open VSX works too.
 - Discord Rich Presence. You can edit every line of it with placeholders, and the settings page shows a live preview.
+
+### GitHub
+
+- Sign in from the GitHub view. glyph shows a code from GitHub's device flow, opens github.com/login/device and waits until you approve it. If you are already logged in with the `gh` CLI, glyph can use that login instead. The token is kept in the Windows Credential Manager or the macOS keychain, never in `settings.json`. The web view never sees it, because every API call goes through the Rust core.
+- The GitHub view shows the repo of the open folder: stars, forks, branches, releases, and the latest run of each workflow on your current branch.
+- Inline blame puts the author, date and commit message of the cursor line at its end, dimmed. Hover it for the whole commit and links to the commit, the file's history and GitHub. `git.blame.inline` turns it off.
+- File history and a commit graph of all branches open as editor tabs. Click a commit to see its diff.
+- Pull requests can be filtered by state or to your own. An open one shows the conversation and the changed files, where you can comment on a line, reply to review threads, approve or request changes, and check out its branch. "+ new" opens a pull request from the current branch.
+- Issues can be filtered by state, by assigned to you or created by you, and by text or label. Open one to comment, close or reopen it, or link it in your next commit, whose message then starts with `fixes #12:`. `#12` in commit messages and descriptions opens that issue in glyph.
+- Under actions you see recent workflow runs and their status. A run lists its jobs and steps, opens the log of the first failed job, and can re-run all jobs, only the failed ones or a single job.
+
+The device flow needs the client ID of a GitHub OAuth app with device flow turned on. Builds read it from `GLYPH_GITHUB_CLIENT_ID` at compile time, and `github.clientId` in settings overrides it.
 
 ### Windows
 
@@ -260,8 +272,8 @@ Right-click opens glyph's own menu. Shift+right-click opens the native one.
 - **LSP in Rust.** Most language extensions start their server through `vscode-languageclient`, which needs a large part of the API. glyph has a small LSP client of its own in the core (`src-tauri/src/lsp.rs`) and a catalog of servers (`src/lsp.ts`). A server starts when you open a file in its language. If it exits, pending requests fail right away with the last lines it wrote to stderr.
 
 ```
-src/              web ui: editor.ts, textmate.ts, theme.ts, exthost.ts, lsp.ts, presence.ts, updater.ts, ui/*
-src-tauri/src/    rust core: docs.rs, fs.rs, pty.rs, lsp.rs, exthost.rs, extensions.rs, git.rs, discord.rs, shell.rs, search.rs
+src/              web ui: editor.ts, textmate.ts, theme.ts, exthost.ts, lsp.ts, presence.ts, updater.ts, ui/*, github/*
+src-tauri/src/    rust core: docs.rs, fs.rs, pty.rs, lsp.rs, exthost.rs, extensions.rs, git.rs, github.rs, keychain.rs, discord.rs, shell.rs, search.rs
 exthost/src/      extension host: host.ts, api.ts (the vscode shim), types.ts, documents.ts
 extensions/       built-in extensions: themes, icon theme, grammars
 setup/            the windows installer and uninstaller: rust, win32 and gdi, no web view

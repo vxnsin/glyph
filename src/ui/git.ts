@@ -6,6 +6,8 @@ import { invoke, inTauri } from "../ipc";
 import { bus, esc, run, state } from "../core";
 import { prompt, toast } from "./overlays";
 import { iconFor } from "../icons";
+import { commitLink } from "../github/issues";
+import { linkRefs } from "../github/api";
 
 let host: HTMLElement;
 type Change = { code: string; path: string };
@@ -39,7 +41,7 @@ export async function refreshGit() {
     const changes = lines.map(l => ({ code: l.slice(0, 2), path: l.slice(3).replace(/^"|"$/g, "").replace(/.* -> /, "") }));
     let commits: any[] = [];
     try {
-      const log = await git(["log", "-15", "--pretty=format:%h\x1f%s\x1f%cr\x1f%an"]);
+      const log = await git(["log", "-15", "--pretty=format:%H\x1f%s\x1f%cr\x1f%an"]);
       commits = log.split("\n").filter(Boolean).map(l => { const [hash, subject, when, author] = l.split("\x1f"); return { hash, subject, when, author }; });
     } catch {}
     let remote = "";
@@ -67,7 +69,7 @@ function render() {
   const staged = info.changes.filter(c => c.code[0] !== " " && c.code[0] !== "?");
   host.innerHTML = `<div class="git">
     <div class="git__br"><span class="mo-a">⎇</span> <b>${esc(info.branch)}</b>${info.ahead ? ` <span class="mo-chip mo-chip--accent">↑${info.ahead}</span>` : ""}${info.behind ? ` <span class="mo-chip mo-chip--warn">↓${info.behind}</span>` : ""}
-      <button class="mo-btn mo-btn--sm mo-btn--ghost" data-g="refresh" title="refresh" style="margin-left:auto">↻</button></div>
+      <button class="mo-btn mo-btn--sm mo-btn--ghost" data-g="graph" title="commit graph" style="margin-left:auto">graph</button><button class="mo-btn mo-btn--sm mo-btn--ghost" data-g="refresh" title="refresh">↻</button></div>
     <div class="git__acts">
       <button class="mo-btn mo-btn--sm mo-btn--primary" data-g="commit" ${info.changes.length ? "" : "disabled"}>commit${staged.length ? ` (${staged.length} staged)` : " all"}</button>
       <button class="mo-btn mo-btn--sm" data-g="pull">pull</button>
@@ -77,7 +79,7 @@ function render() {
     <div class="exts__hd">changes · ${info.changes.length}</div>
     ${info.changes.map(c => `<div class="git__ch" data-path="${esc(c.path)}" title="${esc(c.code)} ${esc(c.path)}"><span class="git__ic">${iconFor(c.path.split("/").pop()!, false)}</span><span class="git__p">${esc(c.path.split("/").pop()!)} <span class="mo-d">${esc(c.path.includes("/") ? c.path.slice(0, c.path.lastIndexOf("/")) : "")}</span></span><span class="git__s git__s--${label(c.code)}">${label(c.code)}</span><button class="git__x" data-stage="${esc(c.path)}" title="${c.code[0] !== " " && c.code[0] !== "?" ? "unstage" : "stage"}">${c.code[0] !== " " && c.code[0] !== "?" ? "−" : "+"}</button></div>`).join("") || `<div class="ext__d">working tree clean</div>`}
     <div class="exts__hd">commits</div>
-    ${info.commits.map(c => `<div class="git__cm" title="${esc(c.author)}"><span class="mo-a">${esc(c.hash)}</span> ${esc(c.subject)} <span class="mo-d">${esc(c.when)}</span></div>`).join("") || `<div class="ext__d">no commits yet</div>`}
+    ${info.commits.map(c => `<div class="git__cm" data-commit="${esc(c.hash)}" title="${esc(c.author)}"><span class="mo-a">${esc(c.hash.slice(0, 7))}</span> ${linkRefs(c.subject)} <span class="mo-d">${esc(c.when)}</span></div>`).join("") || `<div class="ext__d">no commits yet</div>`}
   </div>`;
 }
 
@@ -91,6 +93,10 @@ async function onClick(e: MouseEvent) {
     try { await git(isStaged ? ["restore", "--staged", "--", p] : ["add", "--", p]); } catch (err) { toast(String(err), "err"); }
     return refreshGit();
   }
+  const ref = t.closest<HTMLElement>("[data-issue]");
+  if (ref) { e.preventDefault(); return run("glyph.github.openIssue", Number(ref.dataset.issue)); }
+  const cm = t.closest<HTMLElement>("[data-commit]");
+  if (cm) return run("glyph.git.showCommit", cm.dataset.commit);
   const ch = t.closest<HTMLElement>(".git__ch");
   if (ch) return run("glyph.openFile", state.root + "/" + ch.dataset.path);
   const b = t.closest<HTMLElement>("[data-g]");
@@ -98,16 +104,19 @@ async function onClick(e: MouseEvent) {
   const act = b.dataset.g;
   try {
     if (act === "refresh") return refreshGit();
+    if (act === "graph") return run("glyph.git.graph");
     if (act === "init") { await git(["init"]); return refreshGit(); }
     if (act === "web" && info?.remote) return inTauri ? openUrl(info.remote) : window.open(info.remote);
     if (act === "commit") {
-      const msg = await prompt({ prompt: "commit message", placeHolder: "what changed" });
+      const msg = await prompt({ prompt: "commit message", placeHolder: "what changed · #12 links an issue", value: commitLink.text, caretEnd: true });
       if (!msg?.trim()) return;
       await run("workbench.action.files.saveAll");
       const staged = info?.changes.some(c => c.code[0] !== " " && c.code[0] !== "?");
       if (!staged) await git(["add", "-A"]);
       await git(["commit", "-m", msg.trim()]);
+      commitLink.text = "";
       toast("committed", "ok");
+      bus.emit("git:refresh");
       return refreshGit();
     }
     if (act === "push" || act === "pull") {

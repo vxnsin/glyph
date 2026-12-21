@@ -5,6 +5,8 @@ mod drag_out;
 mod exthost;
 mod fs;
 mod git;
+mod github;
+mod keychain;
 mod lsp;
 mod lsp_install;
 mod pty;
@@ -265,6 +267,13 @@ pub fn run() {
             viewer::archive_extract,
             viewer::archive_cancel,
             git::git,
+            github::gh_status,
+            github::gh_device_start,
+            github::gh_device_poll,
+            github::gh_use_cli,
+            github::gh_sign_out,
+            github::gh_api,
+            github::gh_graphql,
             doc_open,
             doc_change,
             doc_save,

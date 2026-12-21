@@ -99,7 +99,7 @@ export function ask(message: string, items: string[]): Promise<number | null> {
   });
 }
 
-export function prompt(o: { prompt?: string; placeHolder?: string; value?: string; password?: boolean }): Promise<string | null> {
+export function prompt(o: { prompt?: string; placeHolder?: string; value?: string; password?: boolean; caretEnd?: boolean }): Promise<string | null> {
   return dialog((box, done) => {
     box.innerHTML = `${o.prompt ? `<div class="dlg__msg">${esc(o.prompt)}</div>` : ""}<input class="mo-input" spellcheck="false">`;
     const inp = box.querySelector("input")!;
@@ -107,6 +107,6 @@ export function prompt(o: { prompt?: string; placeHolder?: string; value?: strin
     inp.placeholder = o.placeHolder ?? "";
     inp.value = o.value ?? "";
     inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); done(inp.value); } };
-    setTimeout(() => inp.select());
+    setTimeout(() => (o.caretEnd ? inp.setSelectionRange(inp.value.length, inp.value.length) : inp.select()));
   });
 }

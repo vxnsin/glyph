@@ -32,6 +32,9 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 regex = "1"
 drag = "2.2.0"
+# tls and http come from what tauri-plugin-updater already pulls in
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 
 [workspace]

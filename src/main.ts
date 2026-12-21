@@ -23,6 +23,7 @@ import { palette } from "./ui/palette";
 import { channels, render as renderOutput, shownChannel, show as showOutput, log } from "./ui/output";
 import { startBackground } from "./fx/background";
 import { mountGit, refreshGit } from "./ui/git";
+import { mountGithub, refreshGithub } from "./ui/github";
 import { renderSettingsPage } from "./ui/pages";
 import "./styles/motion.css";
 import { renderExtPage } from "./ui/extpage";
@@ -71,6 +72,7 @@ app.innerHTML = `
       <button class="act__it act__it--on" data-side="files" title="file manager · ctrl+shift+e"><svg viewBox="0 0 16 16"><path d="M2 2h5l2 2h5v10H2z"/></svg></button>
       <button class="act__it" data-side="search" title="search · ctrl+shift+f"><svg viewBox="0 0 16 16"><circle cx="6.8" cy="6.8" r="4.3"/><path d="M10 10l4.3 4.3"/></svg></button>
       <button class="act__it" data-side="git" title="source control / github · ctrl+shift+g"><svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="6" r="1.8"/><path d="M4 5.3v5.4M12 7.8c0 3-8 1.5-8 3"/></svg><span class="act__n" data-n="git"></span></button>
+      <button class="act__it" data-side="github" title="github · pull requests, issues, actions"><svg viewBox="0 0 16 16"><path d="M6 13.5c-3 1-3-1.5-4.5-2M10 15v-2.5c0-.8.1-1.2-.4-1.7 1.8-.2 3.6-.9 3.6-4a3 3 0 0 0-.8-2.1c.1-.3.4-1.2-.1-2.3 0 0-.7-.2-2.2.8a7.6 7.6 0 0 0-4 0C4.6.2 3.9.4 3.9.4c-.5 1.1-.2 2-.1 2.3A3 3 0 0 0 3 4.8c0 3.1 1.8 3.8 3.6 4-.4.4-.6.9-.6 1.6V15"/></svg></button>
       <button class="act__it" data-side="ext" title="installed extensions · ctrl+shift+x"><svg viewBox="0 0 16 16"><path d="M2 2h5v5H2zM9 9h5v5H9zM2 9h5v5H2zM10 1.5l4.5 4.5L10 10.5 5.5 6z"/></svg></button>
       <span class="act__sp"></span>
       <button class="act__it" data-cat="settings" title="settings · ctrl+,"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg></button>
@@ -80,6 +82,7 @@ app.innerHTML = `
       <div class="side__body" data-view="files"></div>
       <div class="side__body" data-view="search" style="display:none"></div>
       <div class="side__body" data-view="git" style="display:none"></div>
+      <div class="side__body" data-view="github" style="display:none"></div>
       <div class="side__body" data-view="ext" style="display:none"></div>
       <div class="side__resize"></div>
     </aside>
@@ -163,9 +166,9 @@ async function confirmCloseAll() {
 
 // ---------- sidebar ----------
 
-type Side = "files" | "search" | "git" | "ext";
+type Side = "files" | "search" | "git" | "github" | "ext";
 let side: Side = "files";
-const SIDE_TITLES: Record<Side, string> = { files: "file manager", search: "search", git: "source control", ext: "extensions" };
+const SIDE_TITLES: Record<Side, string> = { files: "file manager", search: "search", git: "source control", github: "github", ext: "extensions" };
 function showSide(which: Side, toggle = false) {
   if (toggle && which === side && !mainEl.classList.contains("side-off")) { mainEl.classList.add("side-off"); return; }
   side = which;
@@ -174,6 +177,7 @@ function showSide(which: Side, toggle = false) {
   app.querySelectorAll<HTMLElement>(".side__body").forEach(v => (v.style.display = v.dataset.view === which ? "" : "none"));
   $(".side__hd").textContent = SIDE_TITLES[which];
   if (which === "git") void refreshGit();
+  if (which === "github") void refreshGithub();
   if (which === "ext") showExtensions();
   if (which === "search") requestAnimationFrame(() => focusSearch());
 }
@@ -288,6 +292,19 @@ function closeVtab(key: string) {
   else renderTabs();
 }
 bus.on("ext:open", (x: { id: string; remote?: any }) => openExtTab(x.id, x.remote));
+bus.on("page:open", (p: { key: string; name: string; render: (el: HTMLElement) => unknown; fresh?: boolean }) => {
+  let t = vtabs.find(x => x.id === p.key);
+  if (!t) {
+    const el = document.createElement("div");
+    el.className = "vpage";
+    $(".vpages").append(el);
+    t = { id: p.key, name: p.name, el };
+    vtabs.push(t);
+    void p.render(el);
+  } else if (p.fresh) void p.render(t.el);
+  showVtab(p.key);
+});
+bus.on("page:close", (key: string) => closeVtab(key));
 bus.on("active", () => { if (vActive && state.active) showVtab(null); });
 bus.on("changelog:open", () => {
   if (!vtabs.some(t => t.id === "changelog")) {
@@ -524,6 +541,7 @@ g("workbench.action.findInFiles", "search in files", (text?: string) => {
   showSide("search");
   requestAnimationFrame(() => focusSearch(pick && !pick.includes("\n") ? pick : undefined));
 }, "ctrl+shift+f", "view");
+g("glyph.github.show", "github", () => { if (cat !== "files") showCat("files"); showSide("github"); }, undefined, "view");
 g("workbench.view.scm", "source control", () => { if (cat !== "files") showCat("files"); showSide("git"); }, "ctrl+shift+g", "view");
 g("workbench.action.openSettings", "settings", () => showCat("settings"), "ctrl+,", "preferences");
 g("workbench.action.selectIconTheme", "file icon theme", async () => {
@@ -655,6 +673,7 @@ async function boot() {
   await mountTree($("[data-view=files]"));
   mountExtensions($("[data-view=ext]"));
   mountGit($("[data-view=git]"));
+  mountGithub($("[data-view=github]"));
   mountSearch($("[data-view=search]"));
   showSide("files");
   mountTerminal($("[data-pv=terminal]"), $(".term-tabs"));

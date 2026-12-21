@@ -16,6 +16,7 @@ import { completionSource, definition, ensureServer, hover, lspToPos, posToLsp, 
 import { hostNotify } from "./exthost";
 import { toTemplate } from "./snippets";
 import { toast } from "./ui/overlays";
+import { inlineBlame } from "./github/blame";
 
 export let view: EditorView;
 
@@ -65,6 +66,7 @@ function baseExtensions(): Extension[] {
     search({ top: true }), indentFold,
     autocompletion({ override: [completionSource(docPath, docLang)], icons: true, activateOnTyping: true, maxRenderedOptions: 80 }),
     hover(docPath, docLang),
+    inlineBlame(docPath),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...lintKeymap, indentWithTab]),
     tabComp.of(tabExt()),
     wrapComp.of(settings.get<string>("editor.wordWrap", "off") === "on" ? EditorView.lineWrapping : []),
