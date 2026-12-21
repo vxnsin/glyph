@@ -1,4 +1,4 @@
-# typecheck, build the frontend and extension host, run the rust tests and the extension smoke test
+# typecheck, build the frontend and extension host, run the rust tests, build the setup without payload
 name: check
 on: [push, pull_request]
 jobs:
@@ -13,7 +13,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            setup
       - run: npm ci
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: cargo build --manifest-path setup/Cargo.toml

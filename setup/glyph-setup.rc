@@ -1,0 +1,4 @@
+1 ICON "../src-tauri/icons/icon.ico"
+#ifdef GLYPH_MANIFEST
+1 24 "glyph-setup.manifest"
+#endif

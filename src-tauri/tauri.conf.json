@@ -120,13 +120,7 @@
         "role": "Editor"
       }
     ],
-    "windows": {
-      "nsis": {
-        "installerHooks": "./windows/hooks.nsh",
-        "installMode": "currentUser"
-      }
-    },
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": false
   },
   "plugins": {
     "updater": {

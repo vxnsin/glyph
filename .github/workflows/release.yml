@@ -1,7 +1,8 @@
-# builds the windows installer on a version tag (git tag v0.2.0 && git push --tags),
-# signs the update bundle and publishes a github release with latest.json for the updater.
+# builds glyph's own windows installer on a version tag (git tag v0.2.0 && git push --tags),
+# signs it for the updater and publishes a github release with latest.json.
 # needs repo secrets TAURI_SIGNING_PRIVATE_KEY (contents of ~/.tauri/glyph.key) and
 # TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty if the key has none).
+# a manual run builds the same files and keeps them as a workflow artifact instead of releasing.
 name: release
 on:
   push:
@@ -16,6 +17,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -23,16 +26,32 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            setup
       - run: npm ci
-      - uses: tauri-apps/tauri-action@v0
+      - name: release notes
+        shell: bash
+        run: |
+          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          git log --no-merges --pretty='- %s' ${prev:+$prev..}HEAD | head -n 60 > notes.md
+          cat notes.md
+      - name: build and sign the installer
+        run: node scripts/build-setup.mjs --notes notes.md
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: publish
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd src-tauri/target/release/bundle/setup
+          gh release create "$GITHUB_REF_NAME" --title "glyph $GITHUB_REF_NAME" --notes-file "$GITHUB_WORKSPACE/notes.md" \
+            glyph_*_x64-setup.exe glyph_*_x64-setup.exe.sig latest.json
+      - if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: glyph ${{ github.ref_name }}
-          releaseBody: see the commits since the last tag.
-          releaseDraft: false
-          includeUpdaterJson: true
+          name: glyph-setup
+          path: src-tauri/target/release/bundle/setup/
