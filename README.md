@@ -59,6 +59,14 @@ Extensions run in Node, so `node` (18 or newer) has to be on `PATH`. Language se
 - Split editor (`ctrl+\`, or "open to the side" on a tab). Both sides can show the same file and stay in sync, and each side has its own undo history.
 - Search and replace across the folder (`ctrl+shift+f`) with match case, whole word, regex (`$1` in the replacement) and include/exclude globs. The search runs in the Rust core. It skips `.git`, `node_modules`, `target`, `dist` and binary files, and it reads unsaved text from open files. Replacing edits open files in the editor, where you can undo it, and writes closed files straight to disk.
 
+### Files that aren't text
+
+- Images (PNG, JPEG, GIF, WebP, BMP, ICO, SVG) open in a viewer with zoom (`ctrl` + wheel), fit to tab and 1:1. The bar shows the file size and pixel dimensions. An SVG can switch to its source.
+- Audio (MP3, WAV, OGG, FLAC, M4A) and video (MP4, WebM, and MOV when WebView2 can decode it) play in a small player with a seek bar and volume. The file streams from disk, so big files open right away.
+- ZIP, JAR, VSIX, TAR and TAR.GZ archives open as a list of entries with size and date, and folders expand in place. Clicking a text or image entry shows a read-only preview. The Rust core reads the archive.
+- `.exe`, `.msi`, `.bat` and `.cmd` files get an info page with the size and the version info stored in the file. glyph never starts them by itself; "run…" asks first.
+- Other binary files, PDFs included, get a page with size and type and buttons to open them in their default app or show them in Explorer. A file with an unknown extension is checked for binary content before glyph opens it as text.
+
 ### Code intelligence
 
 - Completion, hover, diagnostics, go to definition and formatting through language servers.

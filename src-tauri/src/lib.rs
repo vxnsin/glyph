@@ -10,6 +10,7 @@ mod lsp_install;
 mod pty;
 mod search;
 mod shell;
+mod viewer;
 mod win11menu;
 
 use docs::{Change, Docs};
@@ -256,6 +257,11 @@ pub fn run() {
             search::replace_edits,
             fs::list_files,
             fs::home_dir,
+            viewer::file_probe,
+            viewer::asset_allow,
+            viewer::archive_list,
+            viewer::archive_read,
+            viewer::exe_info,
             git::git,
             doc_open,
             doc_change,

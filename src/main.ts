@@ -35,6 +35,7 @@ import { startUpdater, checkForUpdates } from "./updater";
 import { mountSearch, focusSearch } from "./ui/search";
 import { dragOut, externalItems } from "./ui/external";
 import { startAutoSave, toggleAutoSave } from "./autosave";
+import { renderViewer, viewerIcon, viewerKind } from "./ui/viewers";
 
 const LOGO = [
   " ██████  ██      ██    ██ ██████  ██   ██",
@@ -232,7 +233,7 @@ bus.on("diagnostics", () => renderProblems());
 
 // ---------- tabs ----------
 // ---------- extension pages as editor tabs ----------
-const vtabs: { id: string; name: string; el: HTMLElement }[] = [];
+const vtabs: { id: string; name: string; el: HTMLElement; path?: string; icon?: string; dispose?: () => void }[] = [];
 let vActive: string | null = null;
 function openExtTab(id: string, remote?: any) {
   const key = "ext:" + id.toLowerCase();
@@ -254,9 +255,31 @@ function showVtab(key: string | null) {
   if (key && cat !== "files") showCat("files");
   renderTabs();
 }
+/** opens a file: a viewer tab for images, media, archives and other binaries, the editor for text */
+async function openFile(path: string, asText = false) {
+  path = path.replace(/\\/g, "/");
+  const key = "view:" + path;
+  if (!asText && !state.docs.has(path)) {
+    if (vtabs.some(t => t.id === key)) return showVtab(key);
+    const kind = await viewerKind(path);
+    if (kind) {
+      const el = document.createElement("div");
+      el.className = "vpage";
+      $(".vpages").append(el);
+      const t = { id: key, name: basename(path), el, path, icon: viewerIcon(kind), dispose: undefined as undefined | (() => void) };
+      vtabs.push(t);
+      t.dispose = renderViewer(el, path, kind, () => { closeVtab(key); void openFile(path, true); });
+      return showVtab(key);
+    }
+  }
+  if (vtabs.some(t => t.id === key)) closeVtab(key);
+  await ed.openDoc(path);
+}
+
 function closeVtab(key: string) {
   const i = vtabs.findIndex(t => t.id === key);
   if (i < 0) return;
+  vtabs[i].dispose?.();
   vtabs[i].el.remove();
   vtabs.splice(i, 1);
   if (vActive === key) showVtab(vtabs[i]?.id ?? vtabs[i - 1]?.id ?? null);
@@ -280,12 +303,13 @@ function renderTabs() {
     const d = state.docs.get(p)!;
     const side = p !== state.active && ed.panes.some(x => x.path === p && x.view !== ed.view);
     return `<div class="tab${p === state.active ? " tab--on" : ""}${side ? " tab--side" : ""}${d.dirty ? " tab--dirty" : ""}" data-path="${esc(p)}" title="${esc(p)}" role="tab"><span class="tab__ic">■</span>${esc(d.name)}<button class="tab__x" aria-label="close"></button></div>`;
-  }).join("") + vtabs.map(t => `<div class="tab tab--v${t.id === vActive ? " tab--on" : ""}" data-vtab="${esc(t.id)}" role="tab"><span class="tab__ic">⧉</span>${esc(t.name)}<button class="tab__x" aria-label="close"></button></div>`).join("");
+  }).join("") + vtabs.map(t => `<div class="tab tab--v${t.id === vActive ? " tab--on" : ""}" data-vtab="${esc(t.id)}"${t.path ? ` title="${esc(t.path)}"` : ""} role="tab"><span class="tab__ic">${t.icon ?? "⧉"}</span>${esc(t.name)}<button class="tab__x" aria-label="close"></button></div>`).join("");
   if (vActive) tabsEl.querySelectorAll(".tab:not(.tab--v)").forEach(x => x.classList.remove("tab--on"));
   tabsEl.querySelector(".tab--on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   nofile.style.display = state.active || vActive ? "none" : "";
-  const d = state.docs.get(state.active);
-  titleEl.innerHTML = d ? `${state.root ? esc(basename(state.root)) + " › " : ""}<b>${esc(rel(d.path))}</b>${d.dirty ? " ●" : ""}` : state.root ? `<b>${esc(basename(state.root))}</b>` : "";
+  const d = state.docs.get(state.active), vpath = vtabs.find(t => t.id === vActive)?.path;
+  if (vpath) titleEl.innerHTML = `${state.root ? esc(basename(state.root)) + " › " : ""}<b>${esc(rel(vpath))}</b>`;
+  else titleEl.innerHTML = d ? `${state.root ? esc(basename(state.root)) + " › " : ""}<b>${esc(rel(d.path))}</b>${d.dirty ? " ●" : ""}` : state.root ? `<b>${esc(basename(state.root))}</b>` : "";
   persistSession();
 }
 tabsEl.addEventListener("mousedown", e => {
@@ -303,6 +327,16 @@ tabsEl.addEventListener("contextmenu", e => {
   const tab = (e.target as HTMLElement).closest<HTMLElement>(".tab");
   if (!tab) return;
   e.preventDefault();
+  if (tab.dataset.vtab) {
+    const key = tab.dataset.vtab, vp = vtabs.find(t => t.id === key)?.path;
+    openMenu(e.clientX, e.clientY, [
+      { head: vtabs.find(t => t.id === key)?.name ?? "" },
+      { label: "close", hint: "ctrl+w", run: () => closeVtab(key) },
+      { label: "close all viewers", run: () => { for (const t of [...vtabs]) closeVtab(t.id); } },
+      ...(vp ? [{ sep: true as const }, { label: "open as text", run: () => { closeVtab(key); void openFile(vp, true); } }, { label: "copy path", run: () => navigator.clipboard.writeText(vp) }, ...externalItems(vp, false)] : []),
+    ]);
+    return;
+  }
   const p = tab.dataset.path!;
   openMenu(e.clientX, e.clientY, [
     { head: basename(p) },
@@ -317,6 +351,7 @@ tabsEl.addEventListener("contextmenu", e => {
   ]);
 });
 dragOut(tabsEl, ".tab[data-path]", el => el.dataset.path);
+dragOut(tabsEl, ".tab[data-vtab^='view:']", el => el.dataset.vtab!.slice(5));
 for (const ev of ["active", "dirty", "docs"]) bus.on(ev, renderTabs);
 
 // ---------- welcome screen with the ascii background ----------
@@ -447,19 +482,19 @@ app.addEventListener("contextmenu", e => {
 // ---------- commands ----------
 const g = (id: string, title: string, runFn: (...a: any[]) => unknown, key?: string, category = "glyph", hidden = false) => command({ id, title, category, key, run: runFn, source: "glyph", hidden });
 
-g("glyph.openFile", "open file", (p: string) => ed.openDoc(p), undefined, "glyph", true);
-g("glyph.closeFile", "close file", (p: string, force?: boolean) => ed.closeDoc(p, force), undefined, "glyph", true);
+g("glyph.openFile", "open file", (p: string) => openFile(p), undefined, "glyph", true);
+g("glyph.closeFile", "close file", (p: string, force?: boolean) => { closeVtab("view:" + p); return ed.closeDoc(p, force); }, undefined, "glyph", true);
 g("workbench.action.files.openFolder", "open folder…", (p?: string) => openFolder(p), "ctrl+o", "file");
 g("workbench.action.files.openFile", "open file…", async () => {
   if (!inTauri) return;
   const f = await openDialog({ multiple: false });
-  if (f) await ed.openDoc(String(f).replace(/\\/g, "/"));
+  if (f) await openFile(String(f));
 }, undefined, "file");
 g("workbench.action.files.save", "save", () => ed.saveDoc(), "ctrl+s", "file");
 g("workbench.action.toggleStatusbarVisibility", "toggle status bar", () => toggleStatusbar(), undefined, "view");
 g("workbench.action.toggleAutoSave", "toggle auto save", () => toggleAutoSave(), undefined, "file");
 g("workbench.action.files.saveAll", "save all", async () => { for (const p of state.order) if (state.docs.get(p)?.dirty) await ed.saveDoc(p); }, "ctrl+alt+s", "file");
-g("workbench.action.closeActiveEditor", "close editor", () => state.active && ed.closeDoc(state.active), "ctrl+w", "view");
+g("workbench.action.closeActiveEditor", "close editor", () => (vActive ? closeVtab(vActive) : state.active && ed.closeDoc(state.active)), "ctrl+w", "view");
 g("workbench.action.closeAllEditors", "close all editors", async () => { for (const p of [...state.order]) await ed.closeDoc(p); }, undefined, "view");
 g("workbench.action.quickOpen", "go to file", () => palette({ mode: "files", placeholder: "file name" }), "ctrl+p", "go");
 g("workbench.action.showCommands", "show all commands", () => palette({ mode: "commands" }), "ctrl+shift+p", "view");
@@ -647,7 +682,7 @@ async function openLaunched(paths: string[]) {
     if (isDir) await openFolder(p);
     else {
       if (!state.root) void startHost();
-      await ed.openDoc(p.replace(/\\/g, "/"));
+      await openFile(p);
     }
   }
 }
