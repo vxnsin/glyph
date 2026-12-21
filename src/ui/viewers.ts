@@ -12,7 +12,7 @@ import { ask, openMenu, toast } from "./overlays";
 import { refresh as refreshTree } from "./tree";
 import { openExternal, reveal } from "./external";
 
-export type ViewKind = "image" | "audio" | "video" | "archive" | "exe" | "binary";
+export type ViewKind = "image" | "audio" | "video" | "archive" | "exe" | "pdf" | "binary";
 type Probe = { size: number; modified: number | null; binary: boolean; magic: string | null };
 type Entry = { name: string; size: number; date: string; mtime: number | null; dir: boolean };
 type ExeInfo = { machine: string | null; file_version: string | null; product_version: string | null; strings: [string, string][] };
@@ -23,14 +23,15 @@ const KINDS: [ViewKind, string[]][] = [
   ["video", ["mp4", "m4v", "webm", "mov", "ogv"]],
   ["archive", ["zip", "jar", "vsix", "nupkg", "tar", "tgz"]],
   ["exe", ["exe", "bat", "cmd", "msi", "com"]],
-  ["binary", ["pdf", "gz", "7z", "rar", "xz", "bz2", "dll", "so", "dylib", "bin", "dat", "db", "sqlite", "woff", "woff2", "ttf", "otf", "class", "pyc", "o", "obj", "lib", "a", "pdb", "iso", "img", "dmg", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "psd", "blend", "wasm"]],
+  ["pdf", ["pdf"]],
+  ["binary", ["gz", "7z", "rar", "xz", "bz2", "dll", "so", "dylib", "bin", "dat", "db", "sqlite", "woff", "woff2", "ttf", "otf", "class", "pyc", "o", "obj", "lib", "a", "pdb", "iso", "img", "dmg", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "psd", "blend", "wasm"]],
 ];
 const BY_EXT = new Map(KINDS.flatMap(([k, exts]) => exts.map(e => [e, k] as const)));
 const BY_MAGIC: Record<string, ViewKind> = {
   png: "image", jpg: "image", gif: "image", webp: "image", bmp: "image",
   wav: "audio", ogg: "audio", flac: "audio", mp3: "audio", m4a: "audio",
   mp4: "video", webm: "video", mov: "video",
-  zip: "archive", tar: "archive", exe: "exe", msi: "exe", pdf: "binary", gz: "binary",
+  zip: "archive", tar: "archive", exe: "exe", msi: "exe", pdf: "pdf", gz: "binary",
 };
 const TYPE_NAMES: Record<string, string> = {
   pdf: "PDF document", gz: "gzip data", "7z": "7-Zip archive", rar: "RAR archive", dll: "Windows library", so: "shared library", dylib: "shared library",
@@ -38,7 +39,7 @@ const TYPE_NAMES: Record<string, string> = {
   woff: "web font", woff2: "web font", ttf: "TrueType font", otf: "OpenType font", wasm: "WebAssembly module", sqlite: "SQLite database", db: "database",
   docx: "Word document", doc: "Word document", xlsx: "Excel workbook", xls: "Excel workbook", pptx: "PowerPoint deck", ppt: "PowerPoint deck",
 };
-const ICONS: Record<ViewKind, string> = { image: "▣", audio: "♪", video: "▶", archive: "▤", exe: "⚙", binary: "◆" };
+const ICONS: Record<ViewKind, string> = { image: "▣", audio: "♪", video: "▶", archive: "▤", exe: "⚙", pdf: "▦", binary: "◆" };
 export const viewerIcon = (k: ViewKind) => ICONS[k];
 
 const extOf = (name: string) => { const n = name.toLowerCase(), i = n.lastIndexOf("."); return i > 0 ? n.slice(i + 1) : ""; };
@@ -92,6 +93,7 @@ export function renderViewer(el: HTMLElement, path: string, kind: ViewKind, asTe
       else if (kind === "audio" || kind === "video") await media(ctx, kind);
       else if (kind === "archive") await archive(ctx);
       else if (kind === "exe") await exe(ctx);
+      else if (kind === "pdf") await pdf(ctx);
       else fallback(ctx);
     } catch (e) {
       if (!dead) el.innerHTML = `<div class="vw"><div class="vw__bar"><span class="vw__name">${esc(ctx.name)}</span></div><div class="vw__msg">${esc(String(e))}</div></div>`;
@@ -446,6 +448,19 @@ async function exe(ctx: Ctx) {
     const r = await ask(`run ${ctx.name}? it starts with your user rights. only run files you trust.`, ["run", "cancel"]);
     if (r === 0) void openExternal(ctx.path);
   });
+}
+
+// ---------- pdf ----------
+
+// the webview's own pdf viewer (Edge in WebView2, PDFKit in WebKit) brings zoom, pages and search
+async function pdf(ctx: Ctx) {
+  await invoke("asset_allow", { path: ctx.path });
+  const body = shell(ctx, `PDF · ${fmtSize(ctx.probe.size)}`, `${btn("system", "open with system app")}${btn("reveal", revealLabel)}`, "");
+  const frame = document.createElement("iframe");
+  frame.className = "vw__pdf";
+  frame.title = ctx.name;
+  frame.src = convertFileSrc(ctx.path);
+  body.append(frame);
 }
 
 // ---------- everything else ----------
