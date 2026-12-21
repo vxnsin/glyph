@@ -4,11 +4,11 @@
 
 <p align="center">
   <b>every glyph counts.</b><br>
-  A code editor for Windows with a terminal look. It runs VS Code extensions.
+  A code editor for Windows and macOS with a terminal look. It runs VS Code extensions.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/platform-windows-000?style=flat-square&labelColor=000&color=ff2a2a" alt="platform: windows">
+  <img src="https://img.shields.io/badge/platform-windows%20%7C%20macos-000?style=flat-square&labelColor=000&color=ff2a2a" alt="platform: windows | macos">
   <img src="https://img.shields.io/badge/core-rust%20%2B%20tauri%202-000?style=flat-square&labelColor=000&color=ff2a2a" alt="core: rust + tauri 2">
   <img src="https://img.shields.io/badge/extensions-open%20vsx-000?style=flat-square&labelColor=000&color=ff2a2a" alt="extensions: open vsx">
   <img src="https://img.shields.io/badge/license-MIT-000?style=flat-square&labelColor=000&color=ff2a2a" alt="license: MIT">
@@ -38,9 +38,15 @@ glyph has a Rust core (Tauri) and a CodeMirror 6 front end, and it borrows its l
 
 Download `glyph_<version>_x64-setup.exe` from [Releases](https://github.com/vxnsin/glyph/releases) and run it. The setup is glyph's own installer, in the same black-and-red terminal style as the editor. It installs to `%LOCALAPPDATA%\glyph` for the current user, so you don't need admin rights (the one exception is the Windows 11 menu entry, see [Windows](#windows)), and asks whether you want a desktop shortcut, the "Open with glyph" Explorer entries and the file type registrations. The setup isn't code-signed, so SmartScreen will warn you the first time. Click "More info", then "Run anyway".
 
-To remove glyph, go to Windows Settings › Apps, or run `uninstall.exe` in the install folder. Your settings and extensions in `~/.glyph` stay unless you tick the box to delete them.
+On macOS, download `glyph_<version>_universal.dmg` and drag glyph into Applications. It runs natively on Apple silicon and Intel Macs. The app isn't notarized, so macOS refuses to open it the first time. Run this once:
 
-glyph updates itself from GitHub Releases. It checks when it starts and once a day after that. When a new version is out, a panel shows its changelog. glyph checks the downloaded setup against its release key before running it, then saves your files and closes. The setup swaps the files and starts glyph again. With `update.autoInstall` on, the download starts by itself, but glyph still asks before restarting.
+```sh
+xattr -dr com.apple.quarantine /Applications/glyph.app
+```
+
+To remove glyph on Windows, go to Settings › Apps, or run `uninstall.exe` in the install folder. Your settings and extensions in `~/.glyph` stay unless you tick the box to delete them. On macOS, move glyph from Applications to the Trash.
+
+glyph updates itself from GitHub Releases. It checks when it starts and once a day after that. When a new version is out, a panel shows its changelog. glyph checks the download against its release key before installing it, then saves your files and closes. On Windows the setup swaps the files, on macOS the app bundle is replaced, and glyph starts again. With `update.autoInstall` on, the download starts by itself, but glyph still asks before restarting.
 
 Extensions run in Node, so `node` (18 or newer) has to be on `PATH`. Language servers installed through glyph use npm.
 
@@ -80,7 +86,7 @@ You need:
 
 - Rust (stable). On Windows the MSVC toolchain with the "Desktop development with C++" build tools is the usual setup.
 - Node.js 18 or newer.
-- WebView2, which ships with Windows 11. See the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+- WebView2, which ships with Windows 11. On macOS, the Xcode command line tools (`xcode-select --install`). See the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
 ```sh
 git clone https://github.com/vxnsin/glyph.git
@@ -95,6 +101,7 @@ Other scripts:
 npm run dev        # UI only, in the browser, with demo files (no rust needed)
 npm run typecheck  # tsc for the UI and for the extension host
 npm run build:setup                              # installer in src-tauri/target/release/bundle/setup
+npm run tauri build -- --bundles app,dmg         # macOS: .app and .dmg in src-tauri/target/release/bundle
 cargo test --manifest-path src-tauri/Cargo.toml
 node scripts/host-smoke.mjs <unpacked extension>...   # runs extensions headless
 ```
@@ -166,7 +173,7 @@ Supported means it behaves like VS Code in the common cases. Partial means it ex
 
 glyph runs one server per language. For the common languages it has a default (table below) and looks for it on `PATH` first, then in `~/.glyph/servers`.
 
-Settings › language servers shows what is installed and which languages each server handles. Type in its search box and it searches the whole catalog: every language server in the [mason registry](https://github.com/mason-org/mason-registry), 324 of them, with start commands and file types from [nvim-lspconfig](https://github.com/neovim/nvim-lspconfig). glyph can install 287 of them on Windows. npm packages go into `~/.glyph/servers`, pip packages get their own venv there, and cargo, go and dotnet tools install into folders under it. Servers that ship as GitHub releases are downloaded and unpacked with the `curl` and `tar` that come with Windows. For the rest, the row links to the project page. The output shows up under output › lsp.
+Settings › language servers shows what is installed and which languages each server handles. Type in its search box and it searches the whole catalog: every language server in the [mason registry](https://github.com/mason-org/mason-registry), 324 of them, with start commands and file types from [nvim-lspconfig](https://github.com/neovim/nvim-lspconfig). glyph can install 287 of them on Windows and 293 on Apple silicon Macs. npm packages go into `~/.glyph/servers`, pip packages get their own venv there, and cargo, go and dotnet tools install into folders under it. Servers that ship as GitHub releases are downloaded and unpacked with the `curl` and `tar` that come with the system. For the rest, the row links to the project page. The output shows up under output › lsp.
 
 After an install, the new server takes over its languages if none of them had a working server yet. Otherwise it waits, and "use" switches those languages to it. `lsp.servers` in settings can still set the server for any language by hand.
 
@@ -199,6 +206,8 @@ After an install, the new server takes over its languages if none of them had a 
 Tested in the desktop app: rust-analyzer (hovering `ropey::Rope` shows its docs) and typescript-language-server, installed from the popup with npm and started automatically, with hover showing types.
 
 ## Keys
+
+On macOS, `cmd` works wherever the table says `ctrl`.
 
 | Key | Action |
 |---|---|

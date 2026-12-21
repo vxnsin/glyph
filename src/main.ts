@@ -42,9 +42,11 @@ const LOGO = [
 
 // ---------- layout ----------
 const app = document.getElementById("app")!;
+// macos gets its own traffic lights on the left (tauri.macos.conf.json), everything else our buttons on the right
+const IS_MAC = navigator.userAgent.includes("Mac");
+document.documentElement.classList.toggle("os-mac", IS_MAC);
 app.innerHTML = `
   <header class="tb" data-tauri-drag-region>
-    <div class="tb__dots"><button class="tb__dot" data-win="close" data-g="×" title="close"></button><button class="tb__dot" data-win="min" data-g="–" title="minimise"></button><button class="tb__dot" data-win="max" data-g="+" title="maximise"></button></div>
     <span class="tb__logo" data-tauri-drag-region><img src="/icon.png" alt="" class="tb__icon">${APP.name}</span>
     <nav class="cats" role="tablist">
       <button class="cat" data-cat="files"><span class="cat__k">1</span>editor</button>
@@ -52,6 +54,11 @@ app.innerHTML = `
     </nav>
     <div class="tb__title" data-tauri-drag-region></div>
     <button class="tb__btn" data-cmd="workbench.action.showCommands">commands<span class="mo-kbd">ctrl+shift+p</span></button>
+    ${IS_MAC ? "" : `<div class="tb__win">
+      <button data-win="min" title="minimise"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+      <button data-win="max" title="maximise"><svg viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg></button>
+      <button data-win="close" class="tb__x" title="close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+    </div>`}
   </header>
   <div class="main">
     <nav class="act" aria-label="views">
@@ -128,13 +135,19 @@ bus.on("settings:open", (id?: string) => { settingsFocus = id ? "ext:" + id : un
 app.querySelectorAll<HTMLElement>("[data-win]").forEach(b => b.onclick = async () => {
   if (!inTauri) return;
   const w = getCurrentWindow();
-  if (b.dataset.win === "close") { if (await confirmCloseAll()) await w.close(); }
+  if (b.dataset.win === "close") await w.close();
   else if (b.dataset.win === "min") await w.minimize();
   else await w.toggleMaximize();
 });
 app.addEventListener("click", e => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-cmd]");
   if (b && !b.closest(".sb")) void run(b.dataset.cmd!);
+});
+
+// every way of closing (our button, the traffic lights, alt+f4) asks about unsaved files first
+if (inTauri) void getCurrentWindow().onCloseRequested(async e => {
+  e.preventDefault();
+  if (await confirmCloseAll()) await getCurrentWindow().destroy();
 });
 
 async function confirmCloseAll() {

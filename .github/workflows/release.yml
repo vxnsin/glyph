@@ -1,9 +1,10 @@
-# builds glyph's own windows installer on a version tag (git tag v0.2.0 && git push --tags),
-# signs it for the updater and publishes a github release with latest.json.
+# builds glyph's own windows installer and a universal macos app on a version tag
+# (git tag v0.2.0 && git push --tags), signs both for the updater and publishes a github release
+# with one latest.json for both platforms.
 # needs repo secrets TAURI_SIGNING_PRIVATE_KEY (contents of ~/.tauri/glyph.key) and
 # TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty if the key has none), and for the windows 11 explorer menu
 # MENU_CERT_PFX (base64 of ~/.tauri/glyph-menu.pfx) and MENU_CERT_PASSWORD (~/.tauri/glyph-menu.password).
-# a manual run builds the same files and keeps them as a workflow artifact instead of releasing.
+# a manual run builds the same files and keeps them as workflow artifacts instead of releasing.
 name: release
 on:
   push:
@@ -46,17 +47,74 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - shell: bash
+        run: cp notes.md src-tauri/target/release/bundle/setup/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-windows
+          path: src-tauri/target/release/bundle/setup/
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: build and sign the app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          updater=$([ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && echo true || echo false)
+          npx tauri build --target universal-apple-darwin --bundles app,dmg --config "{\"bundle\":{\"createUpdaterArtifacts\":$updater}}"
+          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          b=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir out
+          cp $b/dmg/*.dmg out/
+          if [ -f $b/macos/glyph.app.tar.gz ]; then
+            cp $b/macos/glyph.app.tar.gz out/glyph_${v}_universal.app.tar.gz
+            cp $b/macos/glyph.app.tar.gz.sig out/glyph_${v}_universal.app.tar.gz.sig
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-macos
+          path: out/
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: add the macos app to latest.json
+        working-directory: dist
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          tar="glyph_${v}_universal.app.tar.gz"
+          node -e '
+            const fs = require("fs");
+            const [tar, url] = process.argv.slice(1);
+            const latest = JSON.parse(fs.readFileSync("latest.json", "utf8"));
+            const entry = { signature: fs.readFileSync(tar + ".sig", "utf8").trim(), url };
+            latest.platforms["darwin-aarch64"] = latest.platforms["darwin-x86_64"] = entry;
+            fs.writeFileSync("latest.json", JSON.stringify(latest, null, 2));
+          ' "$tar" "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$tar"
       - name: publish
-        if: github.ref_type == 'tag'
-        shell: bash
+        working-directory: dist
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd src-tauri/target/release/bundle/setup
-          gh release create "$GITHUB_REF_NAME" --title "glyph $GITHUB_REF_NAME" --notes-file "$GITHUB_WORKSPACE/notes.md" \
-            glyph_*_x64-setup.exe glyph_*_x64-setup.exe.sig latest.json
-      - if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
-        with:
-          name: glyph-setup
-          path: src-tauri/target/release/bundle/setup/
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "glyph $GITHUB_REF_NAME" --notes-file notes.md \
+            glyph_*_x64-setup.exe glyph_*_x64-setup.exe.sig glyph_*_universal.dmg glyph_*_universal.app.tar.gz glyph_*_universal.app.tar.gz.sig latest.json

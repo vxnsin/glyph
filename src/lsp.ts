@@ -64,9 +64,16 @@ export const serverConf = (language: string): ServerConf | undefined => {
 const nagged = new Set<string>();
 
 // every language server in the mason registry, see scripts/make-lsp-catalog.mjs
-export type CatEntry = { id: string; desc: string; home: string; langs: string[]; ids: string[]; cmd: string[]; check: string; kind: string; version: string; steps?: string[][] };
+type Plat = { cmd: string[]; check: string; steps?: string[][] };
+export type CatEntry = { id: string; desc: string; home: string; langs: string[]; ids: string[]; kind: string; version: string; win: Plat; mac?: Plat; macx?: Plat };
 let catalog: CatEntry[] | null = null;
 const loadCatalog = async () => (catalog ??= (await import("./lsp-catalog.json")).default as CatEntry[]);
+// "mac" and "macx" are only in the catalog where they differ from the platform before them
+const platform = invoke<"win" | "mac" | "macx">("lsp_platform").catch(() => "win" as const);
+const here = async (e: CatEntry): Promise<Plat> => {
+  const p = await platform;
+  return (p === "macx" ? e.macx ?? e.mac : p === "mac" ? e.mac : undefined) ?? e.win;
+};
 
 /** a catalog entry, or one of glyph's defaults ("glyph:<lang>"), or a command from lsp.servers ("user:<cmd>") */
 export type ServerRow = {
@@ -80,7 +87,7 @@ const baseName = (cmd: string) => cmd.split("/").pop()!.replace(/\.exe$/i, "");
 
 /** every known server with whether it's installed and which languages it serves right now */
 export async function allServers(): Promise<ServerRow[]> {
-  const cat = await loadCatalog();
+  const cat = await Promise.all((await loadCatalog()).map(async e => ({ ...e, ...(await here(e)) })));
   const user = settings.get<Record<string, ServerConf>>("lsp.servers", {});
   const activeBy = new Map<string, string[]>();
   for (const l of new Set([...Object.keys(CATALOG), ...Object.keys(user)])) {
@@ -134,7 +141,8 @@ listen<{ id: string; line: string }>("lsp://install", p => log("lsp", `[${p.id}]
 
 /** runs the catalog's install steps in the rust core; the server then takes over languages that have none working */
 export async function installFromCatalog(id: string) {
-  const e = (await loadCatalog()).find(x => x.id === id);
+  const c = (await loadCatalog()).find(x => x.id === id);
+  const e = c && { ...c, ...(await here(c)) };
   if (!e?.steps || installing.has(id)) return;
   installing.add(id);
   bus.emit("lsp:status");
@@ -156,8 +164,9 @@ export async function installFromCatalog(id: string) {
 
 /** makes a catalog server the one glyph starts for its languages (or the given ones) and restarts them */
 export async function useServer(id: string, langs?: string[]) {
-  const e = (await loadCatalog()).find(x => x.id === id);
-  if (!e) return;
+  const c = (await loadCatalog()).find(x => x.id === id);
+  if (!c) return;
+  const e = { ...c, ...(await here(c)) };
   const list = langs ?? e.ids;
   const all = { ...settings.get<Record<string, ServerConf>>("lsp.servers", {}) };
   for (const l of list) all[l] = { command: e.cmd[0], args: e.cmd.slice(1), name: e.id };
