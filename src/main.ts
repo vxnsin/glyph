@@ -32,6 +32,7 @@ import { startPresence } from "./presence";
 import { startUpdater, checkForUpdates } from "./updater";
 import { mountSearch, focusSearch } from "./ui/search";
 import { dragOut, externalItems } from "./ui/external";
+import { startAutoSave, toggleAutoSave } from "./autosave";
 
 const LOGO = [
   " ██████  ██      ██    ██ ██████  ██   ██",
@@ -443,6 +444,7 @@ g("workbench.action.files.openFile", "open file…", async () => {
   if (f) await ed.openDoc(String(f).replace(/\\/g, "/"));
 }, undefined, "file");
 g("workbench.action.files.save", "save", () => ed.saveDoc(), "ctrl+s", "file");
+g("workbench.action.toggleAutoSave", "toggle auto save", () => toggleAutoSave(), undefined, "file");
 g("workbench.action.files.saveAll", "save all", async () => { for (const p of state.order) if (state.docs.get(p)?.dirty) await ed.saveDoc(p); }, "ctrl+alt+s", "file");
 g("workbench.action.closeActiveEditor", "close editor", () => state.active && ed.closeDoc(state.active), "ctrl+w", "view");
 g("workbench.action.closeAllEditors", "close all editors", async () => { for (const p of [...state.order]) await ed.closeDoc(p); }, undefined, "view");
@@ -618,6 +620,7 @@ async function boot() {
   booting = false;
   startPresence();
   startUpdater();
+  startAutoSave();
   showCat(q.get("cat") as Cat || (launched.length ? "files" : "start"));
   listen<string[]>("glyph://launch", paths => void openLaunched(paths).then(() => showCat("files")));
 }

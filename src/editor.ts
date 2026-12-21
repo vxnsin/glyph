@@ -88,6 +88,7 @@ function baseExtensions(): Extension[] {
         for (const o of panes) if (o !== pane && o.path === d.path) o.view.dispatch({ changes: u.changes, annotations: Transaction.addToHistory.of(false) });
         const dirty = u.state.doc.length !== d.savedText.length || u.state.doc.toString() !== d.savedText;
         if (dirty !== d.dirty) { d.dirty = dirty; bus.emit("dirty", d.path); }
+        if (dirty) bus.emit("edited", d.path);
       }
       if (u.selectionSet || u.docChanged) {
         bus.emit("cursor");

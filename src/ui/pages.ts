@@ -32,6 +32,12 @@ const BASE: Section[] = [
     { key: "editor.wordBasedSuggestions", label: "suggest words from the open file", kind: "bool", def: true },
     { key: "lsp.suggestInstall", label: "offer to install missing language servers", kind: "bool", def: true },
   ] },
+  { id: "files", title: "files", fields: [
+    { key: "files.autoSave", label: "auto save", kind: "select", def: "off", options: () => [
+      { v: "off", l: "off" }, { v: "afterDelay", l: "after a short pause" }, { v: "onFocusChange", l: "when switching files or leaving the window" }, { v: "onWindowChange", l: "when leaving the window" },
+    ] },
+    { key: "files.autoSaveDelay", label: "pause before saving (ms)", kind: "number", def: 1000, min: 100, max: 60000, hint: "only for \"after a short pause\"" },
+  ] },
   { id: "terminal", title: "terminal", fields: [
     { key: "terminal.integrated.shell", label: "shell", kind: "text", def: "", placeholder: "pwsh / powershell.exe / bash …", hint: "empty picks pwsh, then powershell" },
   ] },

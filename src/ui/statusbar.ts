@@ -6,13 +6,14 @@ import { servers } from "../lsp";
 import { hostState, runExtCommand, statusItems } from "../exthost";
 import { diagnostics } from "../lsp";
 import { inTauri } from "../ipc";
+import { autoSaveMode } from "../autosave";
 
 let el: HTMLElement;
 let raf = 0;
 
 export function mountStatusbar(host: HTMLElement) {
   el = host;
-  for (const ev of ["active", "cursor", "dirty", "lsp", "exthost", "statusbar", "diagnostics", "docs"]) bus.on(ev, schedule);
+  for (const ev of ["active", "cursor", "dirty", "lsp", "exthost", "statusbar", "diagnostics", "docs", "autosave", "settings"]) bus.on(ev, schedule);
   el.addEventListener("click", e => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button[data-cmd]");
     if (!b) return;
@@ -59,6 +60,7 @@ function render() {
       ${d ? `<button class="sb__it" data-cmd="ui:workbench.action.editor.changeLanguageMode">${esc(languageName(d.language))}</button>` : ""}
       ${d && lsp ? (lsp === "missing" || lsp === "failed" ? `<button class="sb__it" data-cmd="ui:glyph.lsp.install" title="no language server running. click to install">lsp ${lsp === "missing" ? "○" : "✗"}</button>` : `<span class="sb__it" title="language server">lsp ${lsp === "running" ? '<span class="a">●</span>' : "⠋"}</span>`) : ""}
       <button class="sb__it" data-cmd="ui:workbench.view.extensions">${host}</button>
+      <button class="sb__it" data-cmd="ui:workbench.action.toggleAutoSave" title="auto save: ${autoSaveMode()} · click to toggle">${autoSaveMode() === "off" ? "auto save off" : '<span class="a">●</span> auto save'}</button>
       <span class="sb__it">utf-8 · lf</span>
     </div>`;
 }
