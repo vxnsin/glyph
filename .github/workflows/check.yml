@@ -3,7 +3,11 @@ name: check
 on: [push, pull_request]
 jobs:
   check:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,7 +23,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: cargo build --manifest-path setup/Cargo.toml
+      - if: runner.os == 'Windows'
+        run: cargo build --manifest-path setup/Cargo.toml
 
   # builds the windows 11 explorer menu package with a throwaway certificate and installs it on the runner
   menu:

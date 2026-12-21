@@ -1,11 +1,13 @@
 // builds src/lsp-catalog.json: every language server in the mason registry (Apache-2.0,
 // github.com/mason-org/mason-registry), with start commands and file types from nvim-lspconfig
-// (Apache-2.0, github.com/neovim/nvim-lspconfig). install steps are resolved for windows x64.
+// (Apache-2.0, github.com/neovim/nvim-lspconfig). install steps are resolved per platform: "win" (x64),
+// "mac" (apple silicon) and "macx" (intel), the latter two only where they differ.
 // run: node scripts/make-lsp-catalog.mjs
 //
 // step format, read by lsp_install in src-tauri/src/lsp.rs: each step is an argv. "@/" at the start
 // of an argument means ~/.glyph/servers/. leading "env:K=V" items set variables. "sys:curl" and
-// "sys:tar" are the tools in System32 (git's tar can't read zip). "mkdir" runs inside glyph.
+// "sys:tar" are the tools in System32 on windows (git's tar can't read zip), plain curl/tar elsewhere.
+// "mkdir" and "chmod" (make executable) run inside glyph.
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,10 +68,17 @@ function render(tpl, ctx) {
   return ok && !out.includes("{{") ? out : null;
 }
 
-const forWin = list => {
+// mason targets per platform glyph builds for, most specific first
+const TARGETS = {
+  win: { os: "win", names: ["win_x64", "win"], scripts: "Scripts", python: "python", exe: ".exe" },
+  mac: { os: "darwin", names: ["darwin_arm64", "darwin", "unix"], scripts: "bin", python: "python3", exe: "" },
+  macx: { os: "darwin", names: ["darwin_x64", "darwin", "unix"], scripts: "bin", python: "python3", exe: "" },
+};
+const pickFor = (list, t) => {
   const all = [].concat(list ?? []);
-  const hit = t => [].concat(t ?? []);
-  return all.find(a => hit(a.target).includes("win_x64")) ?? all.find(a => hit(a.target).includes("win")) ?? (all.length === 1 && !all[0].target ? all[0] : null);
+  const hit = a => [].concat(a.target ?? []);
+  for (const n of t.names) { const a = all.find(a => hit(a).includes(n)); if (a) return a; }
+  return all.length === 1 && !all[0].target ? all[0] : null;
 };
 const ARCHIVE = /\.(zip|vsix|tar|tar\.gz|tgz|tar\.xz|txz|tar\.bz2)$/i;
 
@@ -91,28 +100,27 @@ function downloads(dir, files) {
       if (dest) steps.push(["mkdir", to]);
       steps.push(["sys:tar", "-xf", `${dir}/${name}`, "-C", to]);
     } else if (/\.gz$/i.test(name)) return null; // single gzipped binaries: one server (millet), not worth a decompressor
+    else if (!/\.(exe|jar|js)$/i.test(name)) steps.push(["chmod", `${dir}/${name}`]);
   }
   return steps;
 }
 
-const out = [];
-const skipped = {};
-for (const p of registry.filter(p => p.categories.includes("LSP"))) {
-  const purl = parsePurl(p.source.id);
-  if (!purl) continue;
+/** how one package installs and starts on one platform: { cmd, check, steps? } or null */
+function forTarget(p, purl, t, lc) {
   const { type, name, version, q } = purl;
   const id = p.name;
   const ctx = { version, source: {} };
   let steps = null, base = "";
-  const winOk = !p.source.supported_platforms || p.source.supported_platforms.some(t => t.startsWith("win"));
+  const sp = p.source.supported_platforms;
+  const ok = !sp || sp.some(x => x.startsWith(t.os) || (t.os === "darwin" && x === "unix"));
   const extra = p.source.extra_packages ?? [];
 
-  if (winOk) {
+  if (ok) {
     if (type === "npm") steps = [["npm", "install", "--prefix", "@/", "--no-fund", "--no-audit", `${name}@${version}`, ...extra]];
     else if (type === "pypi") {
       base = `@/pypi/${id}`;
       const pkg = q.extra ? `${name}[${q.extra}]` : name;
-      steps = [["python", "-m", "venv", base], [`${base}/Scripts/python.exe`, "-m", "pip", "install", "--disable-pip-version-check", `${pkg}==${version}`, ...extra]];
+      steps = [[t.python, "-m", "venv", base], [`${base}/${t.scripts}/python${t.exe}`, "-m", "pip", "install", "--disable-pip-version-check", `${pkg}==${version}`, ...extra]];
     } else if (type === "cargo") {
       const src = q.repository_url ? ["--git", q.repository_url, "--rev", version] : ["--version", version];
       steps = [["cargo", "install", "--root", "@/cargo", "--locked", ...(q.features ? ["--features", q.features] : []), name, ...src]];
@@ -120,7 +128,7 @@ for (const p of registry.filter(p => p.categories.includes("LSP"))) {
     else if (type === "nuget") steps = [["dotnet", "tool", "install", "--tool-path", "@/dotnet", name, "--version", version]];
     else if (type === "gem") steps = [["gem", "install", name, "-v", version, ...extra]];
     else if (type === "github" && p.source.asset) {
-      const a = forWin(p.source.asset);
+      const a = pickFor(p.source.asset, t);
       if (a) {
         ctx.source.asset = a;
         const files = [].concat(a.file).map(f => render(f, ctx));
@@ -132,7 +140,7 @@ for (const p of registry.filter(p => p.categories.includes("LSP"))) {
         }
       }
     } else if (type === "generic" && p.source.download) {
-      const d = forWin(p.source.download);
+      const d = pickFor(p.source.download, t);
       if (d?.files) {
         ctx.source.download = d;
         const files = Object.entries(d.files).map(([f, u]) => [render(f, ctx), render(u, ctx)]);
@@ -152,37 +160,50 @@ for (const p of registry.filter(p => p.categories.includes("LSP"))) {
     const local = r => `${base}/${r.replace(/^\.\//, "")}`;
     switch (kind) {
       case "npm": case "gem": return { exe: [rest], check: rest };
-      case "pypi": return base ? { exe: [`${base}/Scripts/${rest}`], check: `${base}/Scripts/${rest}` } : null;
+      case "pypi": return base ? { exe: [`${base}/${t.scripts}/${rest}`], check: `${base}/${t.scripts}/${rest}` } : null;
       case "cargo": return { exe: [`@/cargo/bin/${rest}`], check: `@/cargo/bin/${rest}` };
       case "golang": return { exe: [`@/go/${rest}`], check: `@/go/${rest}` };
       case "nuget": return { exe: [`@/dotnet/${rest}`], check: `@/dotnet/${rest}` };
       case "exec": case "path": return base ? { exe: [local(rest)], check: local(rest) } : null;
       case "node": return base ? { exe: ["node", local(rest)], check: local(rest) } : null;
       case "java-jar": return base ? { exe: ["java", "-jar", local(rest)], check: local(rest) } : null;
-      case "python": return base ? { exe: ["python", local(rest)], check: local(rest) } : null;
+      case "python": return base ? { exe: [t.python, local(rest)], check: local(rest) } : null;
       case "dotnet": return base ? { exe: ["dotnet", local(rest)], check: local(rest) } : null;
       case "php": case "ruby": return base ? { exe: [kind, local(rest)], check: local(rest) } : null;
       default: return null;
     }
   };
-  const lc = p.neovim?.lspconfig ? lspconfig(p.neovim.lspconfig) : {};
   const bins = Object.entries(p.bin ?? {});
   const main = (lc.cmd && bins.find(([k]) => k === lc.cmd[0])) ?? bins[0];
   const bin = main && binOf(main[1]);
   if (!bin) steps = null;
   const cmd = bin ? [...bin.exe, ...(lc.cmd?.slice(1) ?? [])] : lc.cmd ?? (main ? [main[0]] : null);
-  if (!cmd) { skipped.nocmd = (skipped.nocmd ?? 0) + 1; continue; }
-  if (!steps) skipped[type] = (skipped[type] ?? 0) + 1;
+  if (!cmd) return null;
+  return { cmd, check: bin?.check ?? cmd[0], ...(steps ? { steps } : {}) };
+}
 
+const out = [];
+const count = { win: 0, mac: 0, macx: 0 };
+for (const p of registry.filter(p => p.categories.includes("LSP"))) {
+  const purl = parsePurl(p.source.id);
+  if (!purl) continue;
+  const lc = p.neovim?.lspconfig ? lspconfig(p.neovim.lspconfig) : {};
+  const per = Object.fromEntries(Object.entries(TARGETS).map(([k, t]) => [k, forTarget(p, purl, t, lc)]));
+  if (!per.win && !per.mac) continue;
+  for (const k of Object.keys(count)) if (per[k]?.steps) count[k]++;
+  // mac only where it differs from windows, intel mac only where it differs from apple silicon
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const ids = [...new Set((lc.filetypes ?? p.languages.map(l => l.toLowerCase())).map(f => FT[f] ?? f))];
   const desc = p.description.replace(/\s+/g, " ").trim();
   out.push({
-    id, desc: desc.length > 160 ? desc.slice(0, 157).replace(/\s\S*$/, "") + "…" : desc, home: p.homepage,
-    langs: p.languages, ids, cmd, check: bin?.check ?? cmd[0], kind: type, version,
-    ...(steps ? { steps } : {}),
+    id: p.name, desc: desc.length > 160 ? desc.slice(0, 157).replace(/\s\S*$/, "") + "…" : desc, home: p.homepage,
+    langs: p.languages, ids, kind: purl.type, version: purl.version,
+    win: per.win ?? { cmd: per.mac.cmd, check: per.mac.check },
+    ...(per.mac && !same(per.mac, per.win) ? { mac: per.mac } : {}),
+    ...(per.macx && !same(per.macx, per.mac ?? per.win) ? { macx: per.macx } : {}),
   });
 }
 out.sort((a, b) => a.id.localeCompare(b.id));
 writeFileSync(new URL("../src/lsp-catalog.json", import.meta.url), JSON.stringify(out) + "\n");
 rmSync(tmp, { recursive: true, force: true });
-console.log(`${out.length} servers, ${out.filter(e => e.steps).length} installable on windows. not installable by kind:`, skipped);
+console.log(`${out.length} servers. installable: windows ${count.win}, macos arm64 ${count.mac}, macos x64 ${count.macx}`);

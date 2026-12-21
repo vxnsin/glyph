@@ -113,6 +113,11 @@ async fn lsp_request(app: AppHandle, language: String, method: String, params: V
 /// files or folders glyph was started with (`glyph some/file.rs`, "open with", explorer menu)
 #[tauri::command]
 fn launch_args() -> Vec<String> {
+    let opened = {
+        let mut q = OPENED.lock().unwrap();
+        UI_READY.store(true, std::sync::atomic::Ordering::SeqCst);
+        std::mem::take(&mut *q)
+    };
     std::env::args()
         .skip(1)
         .filter(|a| !a.starts_with('-'))
@@ -121,8 +126,13 @@ fn launch_args() -> Vec<String> {
             let s = p.to_string_lossy().replace('\\', "/");
             s.strip_prefix("//?/").map(str::to_string).unwrap_or(s)
         })
+        .chain(opened)
         .collect()
 }
+
+// finder hands files over as an event instead of argv; ones that arrive before the ui asks are kept here
+static OPENED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static UI_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// which of these server commands can be started, and where npm should install missing ones
 #[tauri::command]
@@ -256,6 +266,7 @@ pub fn run() {
             lsp_running,
             lsp_which,
             lsp_install::lsp_install,
+            lsp_install::lsp_platform,
             lsp_stop,
             launch_args,
             shell::shell_integration,
@@ -280,6 +291,16 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building glyph");
     app.run(|handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Opened { urls } = &event {
+            let paths: Vec<String> = urls.iter().filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect();
+            let mut q = OPENED.lock().unwrap();
+            if UI_READY.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ = handle.emit("glyph://launch", paths);
+            } else {
+                q.extend(paths);
+            }
+        }
         if let RunEvent::Exit = event {
             handle.state::<Lsp>().stop_all();
             handle.state::<ExtHost>().stop();

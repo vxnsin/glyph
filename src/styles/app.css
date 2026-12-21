@@ -12,10 +12,12 @@ button{font:inherit;color:inherit}
 /* ---------- title bar: the terminal-window strip from the site ---------- */
 .tb{display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--mo-line);font-size:11px;color:var(--mo-faint);user-select:none;
   background:color-mix(in srgb,var(--mo-bg) 92%,var(--mo-fg))}
-.tb__dots{display:flex;gap:7px;padding-right:6px}
-.tb__dot{width:10px;height:10px;border-radius:50%;background:var(--mo-border);border:0;padding:0;cursor:pointer;position:relative}
-.tb__dot:first-child{background:var(--mo-accent)}
-.tb__dot:hover::after{content:attr(data-g);position:absolute;inset:0;font-size:8px;line-height:10px;color:var(--mo-bg);font-weight:800;text-align:center}
+.os-mac .tb{padding-left:78px}
+.tb__win{display:flex;align-self:stretch;margin:0 -10px 0 4px}
+.tb__win button{width:42px;background:none;border:0;color:var(--mo-faint);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.tb__win svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1}
+.tb__win button:hover{background:var(--mo-g1);color:var(--mo-strong)}
+.tb__win .tb__x:hover{background:var(--mo-accent);color:var(--mo-bg)}
 .tb__logo{color:var(--mo-accent);font-weight:800;letter-spacing:.5px;display:flex;align-items:center;gap:6px;cursor:pointer}
 .tb__icon{width:16px;height:16px;image-rendering:auto}
 .tb__title{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;color:var(--mo-muted)}

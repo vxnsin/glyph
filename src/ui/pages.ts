@@ -144,8 +144,10 @@ setInterval(refreshPreview, 1000);
 let filter = "";
 export function renderSettingsPage(el: HTMLElement, focus?: string) {
   const exts = extSections();
-  const sections = [...BASE, ...exts];
-  const nav = [...BASE.map(s => [s.id, s.title]), ["lsp", "language servers"], ...(exts.length ? [["-", "extensions"]] : []), ...exts.map(s => [s.id, s.title])];
+  // the explorer menu only exists on windows
+  const base = BASE.filter(s => s.id !== "system" || navigator.userAgent.includes("Windows"));
+  const sections = [...base, ...exts];
+  const nav = [...base.map(s => [s.id, s.title]), ["lsp", "language servers"], ...(exts.length ? [["-", "extensions"]] : []), ...exts.map(s => [s.id, s.title])];
   el.innerHTML = `<div class="st">
     <nav class="st__nav">${nav.map(([id, t]) => id === "-" ? `<div class="st__navhd">${esc(t)}</div>` : `<button data-go="${esc(id)}">${esc(t)}</button>`).join("")}</nav>
     <div class="st__main">
