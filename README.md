@@ -36,7 +36,7 @@ glyph has a Rust core (Tauri) and a CodeMirror 6 front end, and it borrows its l
 
 ## Install
 
-Download `glyph_<version>_x64-setup.exe` from [Releases](https://github.com/vxnsin/glyph/releases) and run it. The setup is glyph's own installer, in the same black-and-red terminal style as the editor. It installs to `%LOCALAPPDATA%\glyph` for the current user, so you don't need admin rights, and asks whether you want a desktop shortcut, the "Open with glyph" Explorer entries and the file type registrations. The setup isn't code-signed, so SmartScreen will warn you the first time. Click "More info", then "Run anyway".
+Download `glyph_<version>_x64-setup.exe` from [Releases](https://github.com/vxnsin/glyph/releases) and run it. The setup is glyph's own installer, in the same black-and-red terminal style as the editor. It installs to `%LOCALAPPDATA%\glyph` for the current user, so you don't need admin rights (the one exception is the Windows 11 menu entry, see [Windows](#windows)), and asks whether you want a desktop shortcut, the "Open with glyph" Explorer entries and the file type registrations. The setup isn't code-signed, so SmartScreen will warn you the first time. Click "More info", then "Run anyway".
 
 To remove glyph, go to Windows Settings › Apps, or run `uninstall.exe` in the install folder. Your settings and extensions in `~/.glyph` stay unless you tick the box to delete them.
 
@@ -68,7 +68,7 @@ Extensions run in Node, so `node` (18 or newer) has to be on `PATH`. Language se
 
 ### Windows
 
-- "open with glyph" in the Explorer context menu for files, folders and folder backgrounds.
+- "Open with glyph" in the Explorer context menu for files, folders and folder backgrounds. On Windows 11 it shows up in the compact menu too, not only under "Show more options". That entry comes from a small packaged extension signed with glyph's own certificate, so the installer asks for admin rights once to let Windows trust that certificate. If you say no, you only get the classic entry. Uninstalling removes the certificate again, which asks once more.
 - The installer registers glyph under "Open with", so you can make it the default app for code files. A second file you open goes to the window that's already running.
 - A plain launch shows the start screen. If you start glyph with a file or folder, it opens the editor directly.
 
@@ -259,6 +259,7 @@ The workflow needs:
 
 1. A public repository. GitHub only serves release files of private repos to signed-in users, so the updater can't reach them otherwise.
 2. Two repository secrets: `TAURI_SIGNING_PRIVATE_KEY` with the contents of `~/.tauri/glyph.key`, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, left empty. The key never goes into the repo. Without it nobody can publish an update that glyph will accept.
+3. For the Windows 11 menu entry: `MENU_CERT_PFX`, the base64 of `~/.tauri/glyph-menu.pfx`, and `MENU_CERT_PASSWORD` from `~/.tauri/glyph-menu.password`. `scripts/make-menu-package.mjs` signs `glyph-shell.msix` with it. The public half is `src-tauri/windows/menu/glyph-menu.cer`; a new certificate needs a new `.cer` there with the same subject (`CN=vxnsin`).
 
 To release, raise the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then run `git tag v0.2.0 && git push --tags`.
 
