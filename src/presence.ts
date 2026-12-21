@@ -1,6 +1,6 @@
 // discord rich presence. needs discord.enabled and the id of a discord application you made
-// yourself (discord.com/developers). image keys are asset names you upload there: "glyph" for the
-// big one, language ids (rust, typescript…) for the small one. texts are templates, see FIELDS.
+// yourself (discord.com/developers). the big image is the app icon by url (the same one as the taskbar);
+// the small one uses language ids (rust, typescript…) as asset names you upload there. texts are templates, see FIELDS.
 import { invoke, inTauri } from "./ipc";
 import { APP, basename, bus, rel, settings, state } from "./core";
 import { languageName } from "./contrib";
@@ -19,7 +19,7 @@ export const DISCORD_DEFAULTS = {
   "discord.state": "in {project}",
   "discord.idleDetails": "idle",
   "discord.idleState": "{project}",
-  "discord.largeImage": "glyph",
+  "discord.largeImage": "https://raw.githubusercontent.com/vxnsin/glyph/main/src-tauri/icons/icon.png",
   "discord.largeText": "glyph {version}",
   "discord.showLanguageIcon": true,
   "discord.showElapsed": true,
