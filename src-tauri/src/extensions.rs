@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 #[derive(Serialize)]
 pub struct Installed {
@@ -18,15 +18,6 @@ pub struct Installed {
 
 pub fn user_dir() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join(".glyph").join("extensions")
-}
-
-fn builtin_dir(app: &AppHandle) -> Option<PathBuf> {
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extensions");
-    if dev.is_dir() {
-        return Some(dev);
-    }
-    let res = app.path().resource_dir().ok()?.join("extensions");
-    res.is_dir().then_some(res)
 }
 
 fn norm(p: &Path) -> String {
@@ -58,7 +49,7 @@ pub fn ext_list(app: AppHandle) -> Vec<Installed> {
     let mut out = Vec::new();
     // user extensions first so they win over built-ins with the same id
     scan(&user_dir(), false, &mut out);
-    if let Some(b) = builtin_dir(&app) {
+    if let Some(b) = crate::exthost::shipped(&app, "extensions", "extensions") {
         scan(&b, true, &mut out);
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));

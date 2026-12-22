@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run build:host && tsc --noEmit -p . && vite build",
-    "build:host": "tsc -p exthost",
+    "build:host": "tsc -p exthost && node -e \"require('fs').copyFileSync('exthost/package.json','exthost/dist/package.json')\"",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p exthost",
     "tauri": "tauri",
     "start": "npm run build:host && tauri dev",

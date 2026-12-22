@@ -148,8 +148,9 @@ listen<any>("exthost://msg", async m => {
   notifyHandlers[m.method]?.(m.params);
 });
 listen<string>("exthost://log", line => append("extension host", line + "\n", "dim"));
+const dropWaiting = (why: string) => { for (const w of waiting.values()) w.fail(new Error(why)); waiting.clear(); };
 listen("exthost://exit", () => {
-  if (hostState === "running") { hostState = "failed"; toast("extension host stopped, see output › extension host", "err", 5000); bus.emit("exthost"); }
+  if (hostState === "running") { hostState = "failed"; dropWaiting("extension host stopped"); toast("extension host stopped, see output › extension host", "err", 5000); bus.emit("exthost"); }
 });
 
 /** registers palette entries for contributed commands; they activate their extension on first use */
@@ -170,12 +171,14 @@ export async function runExtCommand(id: string, args: any[] = []) {
   catch (e: any) { toast(`${id}: ${e.message ?? e}`, "err", 5000); log("extension host", `${id} failed: ${e.message ?? e}`, "error"); }
 }
 
+let starts = 0;
 export async function startHost() {
   registerContributedCommands();
   if (!inTauri) { hostState = "off"; return; }
   if (ready) return ready;
   hostState = "starting";
   bus.emit("exthost");
+  const mine = ++starts;
   ready = (async () => {
     try {
       await invoke("exthost_start");
@@ -193,9 +196,11 @@ export async function startHost() {
       }
       if (state.active) hostNotify("editor/active", { path: state.active });
     } catch (e) {
-      hostState = "failed";
+      // replaced by a restart, or its exit was already reported
+      if (mine !== starts) return;
       log("extension host", String(e), "error");
-      toast(String(e), "err", 6000);
+      if ((hostState as string) !== "failed") toast(String(e), "err", 6000);
+      hostState = "failed";
     }
     bus.emit("exthost");
   })();
@@ -203,12 +208,17 @@ export async function startHost() {
 }
 
 /** after installing or removing extensions: reload contributions and restart the host */
-export async function restartHost() {
+let restarting: Promise<void> = Promise.resolve();
+export const restartHost = () => (restarting = restarting.catch(() => {}).then(doRestart));
+
+async function doRestart() {
   await loadContributions();
+  starts++;
   ready = null;
+  dropWaiting("extension host restarted");
   for (const k of Object.keys(hostProviders) as (keyof typeof hostProviders)[]) hostProviders[k] = false;
   statusItems.clear();
-  if (inTauri) { await invoke("exthost_restart").catch(() => {}); hostState = "off"; }
+  if (inTauri) { hostState = "off"; await invoke("exthost_restart").catch(() => {}); }
   await startHost();
   bus.emit("extensions");
 }
