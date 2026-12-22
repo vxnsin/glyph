@@ -74,7 +74,8 @@ writeFileSync(exe, Buffer.concat([readFileSync(join(root, "setup/target/release/
 console.log(`wrote ${relative(root, exe)} (${(statSync(exe).size / 1e6).toFixed(1)} MB)`);
 
 if (process.env.TAURI_SIGNING_PRIVATE_KEY) {
-  run(`npx tauri signer sign "${exe}"`);
+  // the updater runs with requireSignedVersion, only `tauri build` adds the version by itself
+  run(`npx tauri signer sign --app-version ${version} "${exe}"`);
   const repo = process.env.GITHUB_REPOSITORY ?? "vxnsin/glyph";
   const notesFile = opt("--notes");
   const entry = {
