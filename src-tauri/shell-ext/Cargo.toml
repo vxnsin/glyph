@@ -1,6 +1,6 @@
 [package]
 name = "glyph-shell"
-version = "0.3.0"
+version = "0.3.1"
 description = "\"Open with glyph\" in the Windows 11 explorer menu"
 edition = "2021"
 license = "MIT"
