@@ -9,7 +9,7 @@
 .up__dot{color:var(--mo-accent);font-size:9px}
 .up__ver{flex:1}
 .up__ver em{font-style:normal;color:var(--mo-strong)}
-.up__x{background:none;border:0;color:var(--mo-muted);font-size:15px;line-height:1;cursor:pointer;padding:0 2px}
+.up__x{background:none;border:0;color:var(--mo-soft);font-size:15px;line-height:1;cursor:pointer;padding:0 2px}
 .up__x:hover{color:var(--mo-accent)}
 .up__title{padding:16px 18px 2px;font-size:15px;font-weight:800;color:var(--mo-strong)}
 .up__meta{padding:0 18px 12px;font-size:10.5px;color:var(--mo-faint)}

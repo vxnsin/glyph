@@ -1,7 +1,7 @@
-/* how things enter and leave, after vensin.dev: popups slide in skewed and blurred, dialogs switch
+/* how things enter and leave, after vensin.dev: popups slide in from the right, dialogs switch
    on like a crt, menus are drawn by a red scanline */
-@keyframes m-in{0%{opacity:0;transform:translateX(70px) skewX(-12deg);filter:blur(3px)}100%{transform:none;filter:none}}
-@keyframes m-out{to{opacity:0;transform:translateX(36px) scaleX(1.05);filter:blur(7px)}}
+@keyframes m-in{from{transform:translateX(calc(100% + 24px))}}
+@keyframes m-out{to{transform:translateX(calc(100% + 24px))}}
 @keyframes m-glitch{
   0%{opacity:0;clip-path:inset(0 100% 0 0);transform:translateX(30px)}
   25%{opacity:1;clip-path:inset(10% 30% 55% 0);transform:translateX(-6px)}
@@ -14,10 +14,8 @@
 @keyframes m-rise{0%{opacity:0;transform:translateY(40px) scale(.94)}100%{transform:none}}
 @keyframes m-fade{from{opacity:0}}
 
-.mo-toast,.nt{animation:m-in .5s cubic-bezier(.2,.9,.3,1.15) backwards}
-.mo-toast>span:last-child,.nt__hd b{animation:m-glitch .6s steps(8) .15s backwards}
-.nt__b,.nt__ft{animation:m-fade .4s .3s backwards}
-.mo-toast--out,.nt--out{animation:m-out .28s cubic-bezier(.5,0,.3,1) both;pointer-events:none}
+.mo-toast,.nt{animation:m-in .35s cubic-bezier(.2,.8,.2,1) backwards}
+.mo-toast--out,.nt--out{animation:m-out .28s cubic-bezier(.5,0,.8,.4) both;pointer-events:none}
 
 .up-back,.pal-back{animation:m-fade .25s backwards}
 .up{animation:m-crt .6s cubic-bezier(.2,.8,.2,1) backwards}
@@ -31,5 +29,5 @@
 .vpage--on .cl__v:nth-of-type(n+3){animation-delay:.2s}
 
 @media (prefers-reduced-motion:reduce){
-  .mo-toast,.mo-toast>span,.nt,.nt *,.up-back,.pal-back,.up,.up__title,.pal,.mo-ctx,.mo-ctx__it,.cl>.xp__t,.cl__v{animation:none!important}
+  .mo-toast,.nt,.up-back,.pal-back,.up,.up__title,.pal,.mo-ctx,.mo-ctx__it,.cl>.xp__t,.cl__v{animation:none!important}
 }

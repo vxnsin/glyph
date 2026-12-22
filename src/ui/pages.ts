@@ -110,7 +110,7 @@ function field(f: Field, section = "") {
 function updateRow() {
   const c = lastCheck;
   const st = !c ? "not checked yet" : c.error ? `last check failed: ${c.error.slice(0, 120)}` : c.version ? `glyph ${c.version} is available` : `up to date · checked ${new Date(c.at).toLocaleTimeString()}`;
-  return `<div class="st__row" data-search="update updates version check changelog what's new"><span class="st__l">glyph v${esc(APP.version)}<span class="st__h st__upd">${esc(st)}</span></span><button class="mo-btn mo-btn--sm mo-btn--ghost" data-cmd="glyph.changelog">what's new</button><button class="mo-btn mo-btn--sm" data-cmd="glyph.checkForUpdates">check for updates</button></div>`;
+  return `<div class="st__row" data-search="update updates version check changelog what's new"><span class="st__l">glyph v${esc(APP.version)}<span class="st__h st__upd">${esc(st)}</span></span><span class="st__acts"><button class="mo-btn mo-btn--sm" data-cmd="glyph.checkForUpdates">check for updates</button><button class="mo-btn mo-btn--sm mo-btn--ghost" data-cmd="glyph.changelog">what's new</button></span></div>`;
 }
 bus.on("update:checked", () => { const el = document.querySelector(".page--on .st__upd"); if (el) el.outerHTML = updateRow().match(/<span class="st__h st__upd">.*?<\/span>/)![0]; });
 

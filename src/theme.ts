@@ -33,6 +33,14 @@ async function readTheme(path: string, depth = 0): Promise<Loaded> {
 /** "#rrggbbaa" -> "#rrggbb" (alpha on a background colour would let the desktop through) */
 const opaque = (c?: string) => (c && /^#[0-9a-f]{8}$/i.test(c) ? c.slice(0, 7) : c);
 
+/** black or white, whichever has more contrast on this colour */
+export function readableOn(hex: string): string | null {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return null;
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+}
+
 export let activeTheme: { theme: Theme; loaded: Loaded } | null = null;
 
 export async function applyTheme(label: string) {
@@ -40,7 +48,7 @@ export async function applyTheme(label: string) {
   if (!theme) return;
   let loaded: Loaded;
   try { loaded = await readTheme(theme.path); } catch (e) { console.warn("theme failed", e); return; }
-  if (theme.uiTheme === "vs") loaded.type = "light";
+  if (theme.uiTheme === "vs" || theme.uiTheme === "hc-light") loaded.type = "light";
   const c = loaded.colors;
   const light = loaded.type === "light";
   const bg = opaque(c["editor.background"]) ?? (light ? "#ffffff" : "#1e1e1e");
@@ -51,7 +59,7 @@ export async function applyTheme(label: string) {
   root.setProperty("--mo-fg", fg);
   root.setProperty("--mo-strong", c["glyph.strong"] ?? `color-mix(in srgb, ${fg} 55%, ${light ? "#000" : "#fff"})`);
   root.setProperty("--mo-accent", opaque(accent)!);
-  root.setProperty("--mo-on-accent", c["glyph.onAccent"] ?? (light ? "#fff" : bg));
+  root.setProperty("--mo-on-accent", c["glyph.onAccent"] ?? readableOn(opaque(accent)!) ?? (light ? "#fff" : bg));
   // selection: the theme's own colour (vscode themes always define one), else a soft wash of the text colour
   const setOr = (v: string, val: string | undefined, fb: string) => root.setProperty(v, val ?? fb);
   setOr("--mo-sel", c["editor.selectionBackground"], `color-mix(in srgb, ${fg} 16%, transparent)`);
