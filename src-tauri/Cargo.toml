@@ -1,6 +1,6 @@
 [package]
 name = "glyph"
-version = "0.2.0"
+version = "0.3.0"
 description = "A code editor with a terminal look that runs VS Code extensions"
 edition = "2021"
 license = "MIT"
