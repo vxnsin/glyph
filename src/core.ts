@@ -1,9 +1,10 @@
 // shared state, a tiny event bus, the command registry and the settings file.
 import { parse as parseJsonc, modify, applyEdits } from "jsonc-parser";
+import { version } from "../package.json";
 import { invoke } from "./ipc";
 import type { EditorState } from "@codemirror/state";
 
-export const APP = { name: "glyph", version: "0.1.0" };
+export const APP = { name: "glyph", version };
 
 // ---------- events ----------
 type Fn = (p?: any) => void;

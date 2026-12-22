@@ -47,6 +47,7 @@ const BASE: Section[] = [
   { id: "updates", title: "updates", extra: updateRow, fields: [
     { key: "update.checkOnStart", label: "look for updates on start", kind: "bool", def: true },
     { key: "update.autoInstall", label: "install updates without asking", kind: "bool", def: false, hint: "glyph still asks before restarting" },
+    { key: "update.showChangelog", label: "show what's new after an update", kind: "bool", def: true },
   ] },
   { id: "system", title: "windows", sub: "explorer menu", extra: shellRow, fields: [] },
   { id: "discord", title: "discord", sub: "rich presence", extra: discordPreview, fields: [
@@ -109,7 +110,7 @@ function field(f: Field, section = "") {
 function updateRow() {
   const c = lastCheck;
   const st = !c ? "not checked yet" : c.error ? `last check failed: ${c.error.slice(0, 120)}` : c.version ? `glyph ${c.version} is available` : `up to date · checked ${new Date(c.at).toLocaleTimeString()}`;
-  return `<div class="st__row" data-search="update updates version check"><span class="st__l">glyph v${esc(APP.version)}<span class="st__h st__upd">${esc(st)}</span></span><button class="mo-btn mo-btn--sm" data-cmd="glyph.checkForUpdates">check for updates</button></div>`;
+  return `<div class="st__row" data-search="update updates version check changelog what's new"><span class="st__l">glyph v${esc(APP.version)}<span class="st__h st__upd">${esc(st)}</span></span><button class="mo-btn mo-btn--sm mo-btn--ghost" data-cmd="glyph.changelog">what's new</button><button class="mo-btn mo-btn--sm" data-cmd="glyph.checkForUpdates">check for updates</button></div>`;
 }
 bus.on("update:checked", () => { const el = document.querySelector(".page--on .st__upd"); if (el) el.outerHTML = updateRow().match(/<span class="st__h st__upd">.*?<\/span>/)![0]; });
 

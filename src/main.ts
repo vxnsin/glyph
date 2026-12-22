@@ -24,7 +24,9 @@ import { channels, render as renderOutput, shownChannel, show as showOutput, log
 import { startBackground } from "./fx/background";
 import { mountGit, refreshGit } from "./ui/git";
 import { renderSettingsPage } from "./ui/pages";
+import "./styles/motion.css";
 import { renderExtPage } from "./ui/extpage";
+import { changelogAfterUpdate, renderChangelog } from "./ui/changelog";
 import { showExtensions } from "./ui/extview";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { loadIconTheme } from "./icons";
@@ -262,6 +264,16 @@ function closeVtab(key: string) {
 }
 bus.on("ext:open", (x: { id: string; remote?: any }) => openExtTab(x.id, x.remote));
 bus.on("active", () => { if (vActive && state.active) showVtab(null); });
+bus.on("changelog:open", () => {
+  if (!vtabs.some(t => t.id === "changelog")) {
+    const el = document.createElement("div");
+    el.className = "vpage";
+    $(".vpages").append(el);
+    vtabs.push({ id: "changelog", name: "what's new", el });
+    renderChangelog(el);
+  }
+  showVtab("changelog");
+});
 
 function renderTabs() {
   tabsEl.innerHTML = state.order.map(p => {
@@ -521,6 +533,7 @@ g("workbench.action.previousEditor", "previous editor", () => cycle(-1), "ctrl+s
 g("workbench.action.zoomIn", "bigger font", () => settings.set("editor.fontSize", settings.get("editor.fontSize", 13) + 1), "ctrl+=", "view");
 g("workbench.action.zoomOut", "smaller font", () => settings.set("editor.fontSize", Math.max(8, settings.get("editor.fontSize", 13) - 1)), "ctrl+-", "view");
 g("glyph.toggleWordWrap", "toggle word wrap", () => settings.set("editor.wordWrap", settings.get<string>("editor.wordWrap", "off") === "on" ? "off" : "on"), "alt+z", "view");
+g("glyph.changelog", "what's new", () => bus.emit("changelog:open"));
 g("glyph.about", "about", () => toast(`${APP.name} ${APP.version} · tauri + codemirror + a node extension host`, "info", 5000));
 
 function cycle(d: number) {
@@ -623,6 +636,7 @@ async function boot() {
   startUpdater();
   startAutoSave();
   showCat(q.get("cat") as Cat || (launched.length ? "files" : "start"));
+  changelogAfterUpdate();
   listen<string[]>("glyph://launch", paths => void openLaunched(paths).then(() => showCat("files")));
 }
 

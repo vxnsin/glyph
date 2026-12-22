@@ -1,11 +1,10 @@
 // an extension's own page, opened as an editor tab: header, install/remove, what it contributes,
-// and its readme. the readme is untrusted html from the internet, so it renders in a sandboxed
-// iframe where scripts cannot run (plus a csp), so it never reaches the app's ipc.
-import { marked } from "marked";
+// and its readme (untrusted html from the internet, see mdframe.ts).
 import { invoke } from "../ipc";
 import { bus, esc, run, settings } from "../core";
 import { contrib } from "../contrib";
 import { extIconUrl, installFromOpenVsx, isInstalled, status, uninstall } from "./extview";
+import { fillMdFrame, mdFrame } from "./mdframe";
 
 const OVSX = "https://open-vsx.org/api";
 const metaCache = new Map<string, any>();
@@ -25,17 +24,6 @@ async function localReadme(path: string) {
     try { return await invoke<string>("read_text", { path: `${path}/${f}` }); } catch {}
   }
   return "";
-}
-
-function css() {
-  const cs = getComputedStyle(document.documentElement);
-  const v = (n: string) => cs.getPropertyValue(n).trim();
-  return `body{margin:0;padding:4px 2px 40px;background:transparent;color:${v("--mo-fg")};font:12.5px/1.65 "JetBrains Mono",ui-monospace,monospace}
-a{color:${v("--mo-accent")}}h1,h2,h3{color:${v("--mo-strong")};font-weight:700;border-bottom:1px dashed ${v("--mo-line")};padding-bottom:4px}
-h1{font-size:18px}h2{font-size:15px}h3{font-size:13px}code{background:${v("--mo-g1")};padding:1px 4px}
-pre{background:${v("--mo-g1")};border:1px solid ${v("--mo-line")};padding:10px;overflow:auto}pre code{background:none;padding:0}
-img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid ${v("--mo-line")};padding:4px 8px}
-blockquote{margin:0;padding-left:12px;border-left:2px solid ${v("--mo-accent")};color:${v("--mo-muted")}}hr{border:0;border-top:1px dashed ${v("--mo-line")}}`;
 }
 
 // untranslated "%key%" titles (remote manifests come without package.nls.json): show the id instead
@@ -92,29 +80,12 @@ export async function renderExtPage(el: HTMLElement, id: string, remoteHint?: an
       </div>
     </div>
     <div class="xp__body">
-      <div class="xp__readme">${readme ? `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer" title="readme"></iframe>` : `<div class="ext__d">no readme</div>`}</div>
+      <div class="xp__readme">${readme ? mdFrame("readme") : `<div class="ext__d">no readme</div>`}</div>
       <aside class="xp__side">${conf.map(([k, v]) => `<div class="pg__hd">${esc(k)} · ${v.length}</div><ul>${v.slice(0, 40).map(x => `<li>${esc(x)}</li>`).join("")}${v.length > 40 ? `<li class="mo-d">…</li>` : ""}</ul>`).join("") || `<div class="ext__d">contributes nothing glyph can show</div>`}</aside>
     </div>
   </div>`;
   const frame = el.querySelector<HTMLIFrameElement>("iframe");
-  if (frame) {
-    const html = await marked.parse(readme.replace(/<script[\s\S]*?<\/script>/gi, ""), { async: true });
-    frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'"><style>${css()}</style>${html}`;
-    // no allow-scripts: nothing in the readme runs, so letting us read its height is safe
-    frame.onload = () => {
-      const d = frame.contentDocument;
-      if (!d) return;
-      const fit = () => (frame.style.height = d.documentElement.scrollHeight + 20 + "px");
-      fit();
-      d.querySelectorAll("img").forEach(i => i.addEventListener("load", fit));
-      d.addEventListener("click", ev => {
-        const a = (ev.target as HTMLElement).closest?.("a");
-        if (!a) return;
-        ev.preventDefault();
-        if (/^https?:/.test(a.href)) void run("glyph.openExternal", a.href);
-      });
-    };
-  }
+  if (frame) void fillMdFrame(frame, readme);
   el.onclick = async e => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-x]");
     if (!b) return;

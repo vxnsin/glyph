@@ -262,7 +262,9 @@ scripts/          icon, wordmark and theme generators, lsp catalog builder, fetc
 <details>
 <summary><b>Releasing</b></summary>
 
-`.github/workflows/release.yml` builds the installer with `scripts/build-setup.mjs` when a `v*` tag is pushed. It signs the setup and publishes a GitHub release with `latest.json`, which the updater reads, and the commits since the last tag as notes. The tag has to match the version in `tauri.conf.json`.
+`.github/workflows/release.yml` builds the installer with `scripts/build-setup.mjs` when a `v*` tag is pushed. It signs the setup and publishes a GitHub release with `latest.json`, which the updater reads, and `changelog/<version>.md` as notes. The tag has to match the version in `tauri.conf.json`, and without that changelog file the workflow stops.
+
+The same Markdown file is built into the app, which opens it as a "what's new" tab on the first start after an update. Images go into `changelog/img/` and are linked as `![](img/name.png)`. GIFs work too.
 
 The workflow needs:
 
@@ -270,7 +272,7 @@ The workflow needs:
 2. Two repository secrets: `TAURI_SIGNING_PRIVATE_KEY` with the contents of `~/.tauri/glyph.key`, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, left empty. The key never goes into the repo. Without it nobody can publish an update that glyph will accept.
 3. For the Windows 11 menu entry: `MENU_CERT_PFX`, the base64 of `~/.tauri/glyph-menu.pfx`, and `MENU_CERT_PASSWORD` from `~/.tauri/glyph-menu.password`. `scripts/make-menu-package.mjs` signs `glyph-shell.msix` with it. The public half is `src-tauri/windows/menu/glyph-menu.cer`; a new certificate needs a new `.cer` there with the same subject (`CN=vxnsin`).
 
-To release, raise the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then run `git tag v0.2.0 && git push --tags`.
+To release, write `changelog/<version>.md`, raise the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then run `git tag v0.2.0 && git push --tags`.
 
 </details>
 

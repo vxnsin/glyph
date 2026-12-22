@@ -48,11 +48,13 @@ export async function checkForUpdates(manual = false) {
   }
 }
 
-const firstLine = (s: string) => s.split("\n").map(l => l.replace(/^[-*#\s]+/, "")).find(Boolean)?.slice(0, 140) ?? "";
+// images and links don't fit in here, the "what's new" page shows them after the update
+const plain = (s: string) => s.replace(/^\s*!\[[^\]]*\]\([^)]*\)\s*$/gm, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*/g, "");
+const firstLine = (s: string) => plain(s).split("\n").map(l => l.replace(/^[-*#\s]+/, "")).find(Boolean)?.slice(0, 140) ?? "";
 
 // the notes come from latest.json, which isn't signed: plain text with "- " lists and "#" headings
 function notesHtml(body?: string) {
-  const lines = (body ?? "").trim().split("\n").filter(l => l.trim());
+  const lines = plain(body ?? "").trim().split("\n").filter(l => l.trim());
   if (!lines.length) return `<p class="up__none">no notes for this release.</p>`;
   let out = "", list = false;
   for (const raw of lines) {

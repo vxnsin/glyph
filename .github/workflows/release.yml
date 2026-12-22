@@ -39,8 +39,7 @@ jobs:
       - name: release notes
         shell: bash
         run: |
-          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          git log --no-merges --pretty='- %s' ${prev:+$prev..}HEAD | head -n 60 > notes.md
+          node scripts/release-notes.mjs > notes.md
           cat notes.md
       - name: build and sign the installer
         run: node scripts/build-setup.mjs --notes notes.md
