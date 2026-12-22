@@ -7,6 +7,7 @@ import wasmUrl from "vscode-oniguruma/release/onig.wasm?url";
 import { ViewPlugin, Decoration, type DecorationSet, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { RangeSetBuilder, StateEffect, type Extension } from "@codemirror/state";
 import { contrib } from "./contrib";
+import { esc } from "./core";
 import { invoke } from "./ipc";
 
 const onig = (async () => {
@@ -71,6 +72,7 @@ export function setTokenTheme(theme: IRawTheme) {
   if (!styleEl) { styleEl = document.createElement("style"); styleEl.id = "tm-colors"; document.head.append(styleEl); }
   styleEl.textContent = css;
 }
+export const tokenCss = () => styleEl?.textContent ?? "";
 
 // ---------- codemirror plugin ----------
 export const refreshHighlight = StateEffect.define<null>();
@@ -82,6 +84,28 @@ const markFor = (cls: string) => {
 };
 
 const LINE_LIMIT = 3000; // longer lines are left plain, like vscode's maxTokenizationLineLength
+
+function classOf(meta: number) {
+  const fg = (meta >>> 15) & 0x1ff, fs = (meta >>> 11) & 0xf;
+  if (fg <= 1 && !fs) return "";
+  return `tm-f${fg}${fs & 1 ? " tm-i" : ""}${fs & 2 ? " tm-b" : ""}${fs & 4 ? " tm-u" : ""}${fs & 8 ? " tm-s" : ""}`;
+}
+
+/** a piece of code as html with the theme's colours, for code outside an editor */
+export function highlightHtml(grammar: IGrammar, code: string): string {
+  let stack: StateStack = INITIAL;
+  return code.split("\n").map(line => {
+    if (line.length > LINE_LIMIT) return esc(line);
+    const r = grammar.tokenizeLine2(line, stack, 50), t = r.tokens;
+    stack = r.ruleStack;
+    let out = "";
+    for (let i = 0; i < t.length; i += 2) {
+      const text = esc(line.slice(t[i], i + 2 < t.length ? t[i + 2] : line.length)), cls = classOf(t[i + 1]);
+      out += cls && text ? `<span class="${cls}">${text}</span>` : text;
+    }
+    return out;
+  }).join("\n");
+}
 
 export function textmateHighlight(grammar: IGrammar): Extension {
   return ViewPlugin.fromClass(
@@ -134,15 +158,8 @@ export function textmateHighlight(grammar: IGrammar): Extension {
             for (let i = 0; i < t.length; i += 2) {
               const start = t[i], end = i + 2 < t.length ? t[i + 2] : line.text.length;
               if (end <= start) continue;
-              const meta = t[i + 1];
-              const fg = (meta >>> 15) & 0x1ff, fs = (meta >>> 11) & 0xf;
-              if (fg <= 1 && !fs) continue;
-              let cls = `tm-f${fg}`;
-              if (fs & 1) cls += " tm-i";
-              if (fs & 2) cls += " tm-b";
-              if (fs & 4) cls += " tm-u";
-              if (fs & 8) cls += " tm-s";
-              b.add(line.from + start, line.from + end, markFor(cls));
+              const cls = classOf(t[i + 1]);
+              if (cls) b.add(line.from + start, line.from + end, markFor(cls));
             }
           }
         }

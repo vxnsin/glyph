@@ -69,7 +69,7 @@ const BASE: Section[] = [
 ];
 
 /** sections for every installed extension that declares settings */
-function extSections(): Section[] {
+export function extSections(): Section[] {
   const out: Section[] = [];
   for (const e of contrib.exts) {
     const confs = Array.isArray(e.manifest.contributes?.configuration) ? e.manifest.contributes.configuration : e.manifest.contributes?.configuration ? [e.manifest.contributes.configuration] : [];

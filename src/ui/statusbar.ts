@@ -2,12 +2,13 @@
 import { bus, esc, rel, run, settings, state } from "../core";
 import { openMenu, type MenuItem } from "./overlays";
 import { cursorInfo } from "../editor";
-import { languageName } from "../contrib";
+import { contrib, languageName } from "../contrib";
 import { servers } from "../lsp";
 import { hostState, runExtCommand, statusItems } from "../exthost";
 import { diagnostics } from "../lsp";
 import { inTauri } from "../ipc";
 import { autoSaveMode } from "../autosave";
+import { extSections } from "./pages";
 
 let el: HTMLElement;
 let raf = 0;
@@ -15,7 +16,7 @@ let raf = 0;
 export function mountStatusbar(host: HTMLElement) {
   el = host;
   for (const ev of ["active", "cursor", "dirty", "lsp", "exthost", "statusbar", "diagnostics", "docs", "autosave", "settings"]) bus.on(ev, schedule);
-  el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY, menu()); });
+  el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY, menu); });
   applyVisible();
   bus.on("settings", applyVisible);
   el.addEventListener("click", e => {
@@ -42,6 +43,8 @@ function extItem(p: any) {
   const tag = p.command ? "button" : "span";
   return `<${tag} class="sb__it sb__it--ext" ${p.command ? `data-cmd="${esc(p.command)}" data-args='${esc(JSON.stringify(p.args ?? []))}'` : ""} title="${esc(p.tooltip ?? p.name ?? "")}">${text}</${tag}>`;
 }
+
+const plain = (t: string) => t.replace(/\$\([^)]*\)/g, "").trim();
 
 const HIDDEN = "workbench.statusBar.hidden";
 const hidden = () => new Set(settings.get<string[]>(HIDDEN, []));
@@ -94,15 +97,35 @@ async function toggleItem(id: string) {
   schedule();
 }
 
+/** per extension: its status bar items, its on/off settings about the status bar, and the way to the rest */
+function extMenu(off: Set<string>): MenuItem[] {
+  const sections = new Map(extSections().map(s => [s.id.slice(4), s]));
+  const items = [...statusItems.values()].filter(i => i.ext && (i.visible || off.has(extKey(i))));
+  return contrib.exts.flatMap((e): MenuItem[] => {
+    const own = items.filter(i => i.ext === e.id), s = sections.get(e.id);
+    const fields = (s?.fields ?? []).filter(f => /status[\s_-]?bar/i.test(`${f.key} ${f.hint ?? ""}`));
+    if (!own.length && !fields.length) return [];
+    const name = e.manifest.displayName ?? e.manifest.name;
+    return [
+      { sep: true }, { head: name },
+      ...own.map((i, n) => ({ label: `${off.has(extKey(i)) ? "[ ]" : "[x]"} ${i.name ?? (plain(i.text) || `item ${n + 1}`)}`, run: () => toggleItem(extKey(i)), keep: true })),
+      ...fields.filter(f => f.kind === "bool").map(f => {
+        const on = !!settings.get(f.key, f.def);
+        return { label: `${on ? "[x]" : "[ ]"} ${f.label}`, hint: "setting", run: () => settings.set(f.key, !on), keep: true };
+      }),
+      ...(s ? [{ label: "all settings…", run: () => bus.emit("settings:open", e.id) }] : []),
+    ];
+  });
+}
+
 function menu(): MenuItem[] {
   const off = hidden();
-  const ext = [...statusItems.values()].filter(i => i.visible || off.has(extKey(i)));
   return [
     { head: "status bar" },
-    ...builtins().map(i => ({ label: `${off.has(i.id) ? "[ ]" : "[x]"} ${i.label}`, run: () => toggleItem(i.id) })),
-    ...(ext.length ? [{ sep: true } as const, ...ext.map(i => ({ label: `${off.has(extKey(i)) ? "[ ]" : "[x]"} ${i.name ?? i.id}`, run: () => toggleItem(extKey(i)) }))] : []),
+    ...builtins().map(i => ({ label: `${off.has(i.id) ? "[ ]" : "[x]"} ${i.label}`, run: () => toggleItem(i.id), keep: true })),
+    ...extMenu(off),
     { sep: true },
-    { label: "show all", disabled: !off.size, run: async () => { await settings.set(HIDDEN, []); schedule(); } },
+    { label: "show all", disabled: !off.size, keep: true, run: async () => { await settings.set(HIDDEN, []); schedule(); } },
     { label: "hide status bar", run: () => toggleStatusbar() },
   ];
 }

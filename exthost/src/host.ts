@@ -20,9 +20,17 @@ M._resolveFilename = function (request: string, ...rest: any[]) {
   if (request === "vscode") return "vscode";
   return origResolve.call(this, request, ...rest);
 };
+const apis = new Map<string, any>();
+function apiOf(file?: string) {
+  const at = file && path.resolve(file).toLowerCase();
+  const e = at && [...exts.values()].find(x => at.startsWith(path.resolve(x.path).toLowerCase() + path.sep));
+  if (!e) return vscode;
+  if (!apis.has(e.id)) apis.set(e.id, api.apiFor(e.id, vscode));
+  return apis.get(e.id);
+}
 const origLoad = M._load;
 M._load = function (request: string, ...rest: any[]) {
-  if (request === "vscode") return vscode;
+  if (request === "vscode") return apiOf(rest[0]?.filename);
   return origLoad.call(this, request, ...rest);
 };
 

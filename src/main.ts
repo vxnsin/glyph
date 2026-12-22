@@ -37,7 +37,7 @@ import { mountSearch, focusSearch } from "./ui/search";
 import { dragOut, externalItems } from "./ui/external";
 import { startAutoSave, toggleAutoSave } from "./autosave";
 import { renderViewer, viewerIcon, viewerKind } from "./ui/viewers";
-import { mountSvgPreview, togglePreview } from "./ui/svgpreview";
+import { canPreview, mountPreview, togglePreview } from "./ui/preview";
 
 const LOGO = [
   " ██████  ██      ██    ██ ██████  ██   ██",
@@ -361,6 +361,7 @@ tabsEl.addEventListener("contextmenu", e => {
     { head: basename(p) },
     { label: "close", hint: "ctrl+w", run: () => ed.closeDoc(p) },
     { label: "open to the side", hint: "ctrl+\\", run: () => ed.split(p) },
+    ...(canPreview(p) ? [{ label: "open preview", hint: "ctrl+k v", run: () => run("glyph.svg.preview", p) }] : []),
     { label: "close others", run: async () => { for (const x of [...state.order]) if (x !== p) await ed.closeDoc(x); } },
     { label: "close all", run: async () => { for (const x of [...state.order]) await ed.closeDoc(x); } },
     { sep: true },
@@ -513,7 +514,11 @@ g("workbench.action.files.save", "save", () => ed.saveDoc(), "ctrl+s", "file");
 g("workbench.action.toggleStatusbarVisibility", "toggle status bar", () => toggleStatusbar(), undefined, "view");
 g("workbench.action.toggleAutoSave", "toggle auto save", () => toggleAutoSave(), undefined, "file");
 g("workbench.action.files.saveAll", "save all", async () => { for (const p of state.order) if (state.docs.get(p)?.dirty) await ed.saveDoc(p); }, "ctrl+alt+s", "file");
-g("glyph.svg.preview", "toggle svg preview", () => togglePreview(), "ctrl+k v", "view");
+g("glyph.svg.preview", "toggle preview (markdown, svg)", async (path?: string) => {
+  if (!path) return togglePreview();
+  await openFile(path, "text");
+  togglePreview(true, path);
+}, "ctrl+k v", "view");
 g("workbench.action.closeActiveEditor", "close editor", () => (vActive ? closeVtab(vActive) : state.active && ed.closeDoc(state.active)), "ctrl+w", "view");
 g("workbench.action.closeAllEditors", "close all editors", async () => { for (const p of [...state.order]) await ed.closeDoc(p); }, undefined, "view");
 g("workbench.action.quickOpen", "go to file", () => palette({ mode: "files", placeholder: "file name" }), "ctrl+p", "go");
@@ -669,7 +674,7 @@ async function boot() {
   currentIcons = settings.get<string>("workbench.iconTheme", "material-icon-theme");
   await loadIconTheme();
   ed.mountEditor($(".editors"));
-  mountSvgPreview($(".editors"), p => void openFile(p, "viewer"));
+  mountPreview($(".editors"), openFile);
   await mountTree($("[data-view=files]"));
   mountExtensions($("[data-view=ext]"));
   mountGit($("[data-view=git]"));

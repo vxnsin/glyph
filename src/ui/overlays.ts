@@ -20,29 +20,43 @@ export function toast(text: string, tone: "info" | "ok" | "err" | "warn" = "info
 }
 
 // ---------- context menu ----------
-export type MenuItem = { label: string; hint?: string; run?: () => unknown; disabled?: boolean } | { sep: true } | { head: string };
+export type MenuItem = { label: string; hint?: string; run?: () => unknown; disabled?: boolean; /** the menu stays open and is drawn again */ keep?: boolean } | { sep: true } | { head: string };
 let menuEl: HTMLElement | null = null;
 export function closeMenu() { menuEl?.remove(); menuEl = null; }
-export function openMenu(x: number, y: number, items: MenuItem[]) {
+export function openMenu(x: number, y: number, source: MenuItem[] | (() => MenuItem[])) {
   closeMenu();
   const el = document.createElement("div");
   el.className = "mo-ctx";
   el.setAttribute("role", "menu");
-  let i = 0;
-  const buttons: HTMLButtonElement[] = [];
-  for (const it of items) {
-    if ("sep" in it) { el.insertAdjacentHTML("beforeend", `<div class="mo-ctx__sep"></div>`); continue; }
-    if ("head" in it) { el.insertAdjacentHTML("beforeend", `<div class="mo-ctx__hd">${esc(it.head)}</div>`); continue; }
-    const b = document.createElement("button");
-    b.className = "mo-ctx__it";
-    b.style.setProperty("--i", String(i++));
-    b.disabled = !!it.disabled;
-    b.innerHTML = `<span><span class="mo-ctx__ar">› </span>${esc(it.label)}</span>${it.hint ? `<span class="mo-ctx__hint">${esc(it.hint)}</span>` : ""}`;
-    b.onclick = () => { closeMenu(); it.run?.(); };
-    b.onmouseenter = () => { buttons.forEach(x => x.classList.remove("mo-ctx__it--on")); b.classList.add("mo-ctx__it--on"); };
-    buttons.push(b);
-    el.append(b);
-  }
+  let buttons: HTMLButtonElement[] = [];
+  const fill = () => {
+    let i = 0;
+    buttons = [];
+    el.textContent = "";
+    for (const it of typeof source === "function" ? source() : source) {
+      if ("sep" in it) { el.insertAdjacentHTML("beforeend", `<div class="mo-ctx__sep"></div>`); continue; }
+      if ("head" in it) { el.insertAdjacentHTML("beforeend", `<div class="mo-ctx__hd">${esc(it.head)}</div>`); continue; }
+      const b = document.createElement("button");
+      b.className = "mo-ctx__it";
+      b.style.setProperty("--i", String(i++));
+      b.disabled = !!it.disabled;
+      b.innerHTML = `<span><span class="mo-ctx__ar">› </span>${esc(it.label)}</span>${it.hint ? `<span class="mo-ctx__hint">${esc(it.hint)}</span>` : ""}`;
+      b.onclick = async () => {
+        if (!it.keep) { closeMenu(); return it.run?.(); }
+        const at = buttons.indexOf(b), top = el.scrollTop;
+        await it.run?.();
+        if (menuEl !== el) return;
+        el.classList.add("mo-ctx--still");
+        fill();
+        el.scrollTop = top;
+        buttons[at]?.classList.add("mo-ctx__it--on");
+      };
+      b.onmouseenter = () => { buttons.forEach(x => x.classList.remove("mo-ctx__it--on")); b.classList.add("mo-ctx__it--on"); };
+      buttons.push(b);
+      el.append(b);
+    }
+  };
+  fill();
   document.body.append(el);
   const r = el.getBoundingClientRect();
   el.style.left = Math.min(x, innerWidth - r.width - 6) + "px";
@@ -50,13 +64,14 @@ export function openMenu(x: number, y: number, items: MenuItem[]) {
   menuEl = el;
   let sel = -1;
   const key = (e: KeyboardEvent) => {
-    if (!menuEl) return document.removeEventListener("keydown", key, true);
+    if (menuEl !== el) return document.removeEventListener("keydown", key, true);
     if (e.key === "Escape") { closeMenu(); e.preventDefault(); }
     else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const enabled = buttons.filter(b => !b.disabled);
       sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + enabled.length) % enabled.length;
       enabled.forEach((b, j) => b.classList.toggle("mo-ctx__it--on", j === sel));
+      enabled[sel]?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter" && sel >= 0) { e.preventDefault(); buttons.filter(b => !b.disabled)[sel]?.click(); }
     else return;
     e.stopPropagation();

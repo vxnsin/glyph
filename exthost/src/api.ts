@@ -193,10 +193,10 @@ export function forgetEditor(key: string) {
 
 // ---------- window ----------
 
-type StatusItem = { id: string; text: string; tooltip?: string; command?: any; alignment: number; priority?: number; color?: any; backgroundColor?: any; name?: string; visible: boolean };
+type StatusItem = { id: string; ext?: string; text: string; tooltip?: string; command?: any; alignment: number; priority?: number; color?: any; backgroundColor?: any; name?: string; visible: boolean };
 let statusSeq = 0;
-function makeStatusItem(alignment = T.StatusBarAlignment.Left, priority?: number, id?: string) {
-  const s: StatusItem = { id: id ?? `sb${++statusSeq}`, text: "", alignment, priority, visible: false };
+function makeStatusItem(alignment = T.StatusBarAlignment.Left, priority?: number, id?: string, ext?: string) {
+  const s: StatusItem = { id: id ?? `sb${++statusSeq}`, ext, text: "", alignment, priority, visible: false };
   const push = () => notify("statusbar/set", {
     ...s,
     command: typeof s.command === "string" ? s.command : s.command?.command,
@@ -587,6 +587,14 @@ export const extensions = withGaps("extensions", {
   get all() { return [...loaded.values()]; },
   onDidChange: new EventEmitter<void>().event,
 });
+
+/** the api for one extension: the same, but its status bar items carry the extension's id and keep their own id across restarts */
+export function apiFor(ext: string, base: ReturnType<typeof buildApi>) {
+  let n = 0;
+  const createStatusBarItem = (a?: any, b?: any, c?: any) =>
+    typeof a === "string" ? makeStatusItem(b, c, `${ext}/${a}`, ext) : makeStatusItem(a, b, `${ext}/${++n}`, ext);
+  return { ...base, window: new Proxy(base.window, { get: (t, k) => (k === "createStatusBarItem" ? createStatusBarItem : Reflect.get(t, k)) }) };
+}
 
 /** everything an extension sees as `require("vscode")` */
 export function buildApi() {

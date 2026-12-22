@@ -3,7 +3,7 @@
 import { marked } from "marked";
 import { esc, run } from "../core";
 
-function css() {
+export function mdCss() {
   const cs = getComputedStyle(document.documentElement);
   const v = (n: string) => cs.getPropertyValue(n).trim();
   return `body{margin:0;padding:4px 2px 40px;background:transparent;color:${v("--mo-fg")};font:12.5px/1.65 "JetBrains Mono",ui-monospace,monospace}
@@ -34,5 +34,5 @@ export async function fillMdFrame(frame: HTMLIFrameElement, md: string, base?: s
       if (/^https?:/.test(a.href)) void run("glyph.openExternal", a.href);
     });
   };
-  frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${img}; style-src 'unsafe-inline'">${base ? `<base href="${esc(base)}">` : ""}<style>${css()}</style>${html}`;
+  frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${img}; style-src 'unsafe-inline'">${base ? `<base href="${esc(base)}">` : ""}<style>${mdCss()}</style>${html}`;
 }

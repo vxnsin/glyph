@@ -331,6 +331,8 @@ button.sb__it:hover{color:var(--mo-strong);background:var(--mo-g1)}
 .mk__d{font-size:11px;color:var(--mo-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .mk__go{justify-self:end}
 
+.mo-ctx{max-height:calc(100vh - 12px);overflow-y:auto}
+
 /* settings */
 .st__row{display:grid;grid-template-columns:minmax(0,1fr) 300px;align-items:center;gap:16px;padding:8px 0;border-bottom:1px dashed var(--mo-line)}
 .st__row>*{min-width:0}
@@ -470,6 +472,10 @@ button.sb__it:hover{color:var(--mo-strong);background:var(--mo-g1)}
 .svgpv{display:none;position:absolute;top:0;right:0;bottom:0;width:var(--pv-w,42%);border-left:1px solid var(--mo-line);flex-direction:column;background:var(--mo-bg);z-index:1}
 .editors--pv .svgpv{display:flex}
 .editors--pv .panes{right:var(--pv-w,42%)}
+.editors--pvfull .svgpv{width:100%;border-left:0}
+.svgpv[data-kind=md] .svgpv__body,.svgpv[data-kind=svg] .svgpv__md,.svgpv[data-kind=md] [data-a=viewer]{display:none}
+.svgpv__md{flex:1;min-height:0}
+.svgpv__md iframe{width:100%;height:100%;border:0;display:block}
 .svgpv__hd{display:flex;align-items:center;gap:6px;padding:4px 8px 4px 12px;border-bottom:1px solid var(--mo-line);font-size:11px;min-height:30px;flex:none}
 .svgpv__t{color:var(--mo-strong)}
 .svgpv__note{color:var(--mo-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

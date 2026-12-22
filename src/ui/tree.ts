@@ -6,6 +6,7 @@ import { dropFileCache } from "./palette-deps";
 import { iconFor } from "../icons";
 import { dragOut, externalItems } from "./external";
 import { searchIn } from "./search";
+import { canPreview } from "./preview";
 
 type Entry = { name: string; path: string; dir: boolean };
 const children = new Map<string, Entry[]>();
@@ -210,6 +211,7 @@ function onContext(e: MouseEvent) {
     ...(!dir ? [
       { label: "open", run: () => run("glyph.openFile", path) },
       { label: "open to the side", run: async () => { await run("glyph.openFile", path); run("workbench.action.splitEditor"); } },
+      ...(canPreview(path) ? [{ label: "open preview", run: () => run("glyph.svg.preview", path) }] : []),
     ] : []),
     { label: "new file", run: () => create(folder, "file") },
     { label: "new folder", run: () => create(folder, "folder") },
