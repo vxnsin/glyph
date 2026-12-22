@@ -140,9 +140,18 @@ static UI_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 
 /// which of these server commands can be started, and where npm should install missing ones
 #[tauri::command]
-fn lsp_which(commands: Vec<String>) -> (Vec<bool>, String) {
-    let found = commands.iter().map(|c| lsp::find_server(c).is_some()).collect();
+async fn lsp_which(commands: Vec<String>) -> (Vec<bool>, String) {
+    let n = commands.len();
+    let found = tauri::async_runtime::spawn_blocking(move || lsp::find_servers(&commands)).await.unwrap_or_else(|_| vec![false; n]);
     (found, lsp::servers_dir().to_string_lossy().replace('\\', "/"))
+}
+
+/// ~/.glyph, or GLYPH_HOME to try things out without touching the real settings and servers
+pub fn glyph_home() -> std::path::PathBuf {
+    match std::env::var_os("GLYPH_HOME") {
+        Some(d) if !d.is_empty() => d.into(),
+        _ => dirs::home_dir().unwrap_or_else(|| ".".into()).join(".glyph"),
+    }
 }
 
 /// stops the server of one language, e.g. before another server takes it over
@@ -182,7 +191,7 @@ fn exthost_restart(app: AppHandle, host: State<'_, ExtHost>) -> Result<(), Strin
 // ---------- settings ----------
 
 fn settings_path() -> std::path::PathBuf {
-    dirs::home_dir().unwrap_or_default().join(".glyph").join("settings.json")
+    glyph_home().join("settings.json")
 }
 
 #[tauri::command]

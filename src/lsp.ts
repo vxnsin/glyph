@@ -30,13 +30,13 @@ export const CATALOG: Record<string, ServerConf> = {
   python: { command: "pyright-langserver", args: ["--stdio"], npm: ["pyright"], name: "Python (pyright)" },
   yaml: { command: "yaml-language-server", args: ["--stdio"], npm: ["yaml-language-server"], name: "YAML" },
   shellscript: { command: "bash-language-server", args: ["start"], npm: ["bash-language-server"], name: "Bash" },
-  vue: { command: "vue-language-server", args: ["--stdio"], npm: ["@vue/language-server", "typescript"], name: "Vue" },
-  svelte: { command: "svelteserver", args: ["--stdio"], npm: ["svelte-language-server", "typescript"], name: "Svelte" },
-  astro: { command: "astro-ls", args: ["--stdio"], npm: ["@astrojs/language-server", "typescript"], name: "Astro" },
+  vue: { command: "vue-language-server", args: ["--stdio"], npm: ["@vue/language-server", "typescript@6"], name: "Vue" },
+  svelte: { command: "svelteserver", args: ["--stdio"], npm: ["svelte-language-server", "typescript@6"], name: "Svelte" },
+  astro: { command: "astro-ls", args: ["--stdio"], npm: ["@astrojs/language-server", "typescript@6"], name: "Astro" },
   php: { command: "intelephense", args: ["--stdio"], npm: ["intelephense"], name: "PHP (intelephense)" },
   dockerfile: { command: "docker-langserver", args: ["--stdio"], npm: ["dockerfile-language-server-nodejs"], name: "Dockerfile" },
   prisma: { command: "prisma-language-server", args: ["--stdio"], npm: ["@prisma/language-server"], name: "Prisma" },
-  sql: { command: "sql-language-server", args: ["up", "--method", "stdio"], npm: ["sql-language-server"], name: "SQL" },
+  sql: { command: "sql-language-server", args: ["up", "--method", "stdio"], npm: ["sql-language-server", "vscode-languageserver-protocol@3.16.0"], name: "SQL" },
   rust: { command: "rust-analyzer", run: "rustup component add rust-analyzer", name: "Rust" },
   go: { command: "gopls", run: "go install golang.org/x/tools/gopls@latest", name: "Go" },
   c: CLANGD, cpp: CLANGD,
@@ -88,13 +88,14 @@ const installing = new Set<string>();
 const pkgName = (spec: string) => spec.replace(/(.)@[^@/]*$/, "$1");
 
 /** how to undo an install, and the path that proves glyph made it. gems install globally, so they stay */
-function removal(kind: string | undefined, p: Plat): { steps: string[][]; owned: string } | null {
+function removal(kind: string | undefined, p: Plat, id = ""): { steps: string[][]; owned: string } | null {
   const s = p.steps?.[0];
-  if (!s) return null;
+  if (!s) return ["github", "openvsx", "generic"].includes(kind ?? "") ? { steps: [["rm", `@/${kind}/${id}`]], owned: `@/${kind}/${id}` } : null;
   if (s[0] === "mkdir") return { steps: [["rm", s[1]]], owned: s[1] };
   if (kind === "pypi") return { steps: [["rm", s[3]]], owned: s[3] };
   if (kind === "golang") return { steps: [["rm", p.check]], owned: p.check };
   if (kind === "npm") {
+    if (s[3] !== "@/") return { steps: [["rm", s[3]]], owned: s[3] };
     const name = pkgName(s.slice(2).find(a => !a.startsWith("-") && a !== "@/") ?? "");
     return name ? { steps: [["npm", "uninstall", "--prefix", "@/", "--no-fund", "--no-audit", name]], owned: `@/node_modules/${name}` } : null;
   }
@@ -106,6 +107,9 @@ function removal(kind: string | undefined, p: Plat): { steps: string[][]; owned:
   if (kind === "nuget") return { steps: [["dotnet", "tool", "uninstall", "--tool-path", "@/dotnet", s[5]]], owned: p.check };
   return null;
 }
+/** what tells servers apart: the command, or the script when a runtime starts it (every jar runs as "java") */
+const sig = (c: { command: string; args?: string[] }) => (/^(java|node|dotnet|python3?|php|ruby)$/.test(c.command) && c.args?.find(a => a.startsWith("@/"))) || c.command;
+const catSig = (p: Plat) => sig({ command: p.cmd[0], args: p.cmd.slice(1) });
 const baseName = (cmd: string) => cmd.split("/").pop()!.replace(/\.exe$/i, "");
 
 /** every known server with whether it's installed and which languages it serves right now */
@@ -115,7 +119,7 @@ export async function allServers(): Promise<ServerRow[]> {
   const activeBy = new Map<string, string[]>();
   for (const l of new Set([...Object.keys(CATALOG), ...Object.keys(user)])) {
     const c = serverConf(l);
-    if (c?.command) activeBy.set(c.command, [...(activeBy.get(c.command) ?? []), l]);
+    if (c?.command) activeBy.set(sig(c), [...(activeBy.get(sig(c)) ?? []), l]);
   }
   const defaults = new Map<string, { langs: string[]; conf: ServerConf }>();
   for (const [l, c] of Object.entries(CATALOG)) {
@@ -129,12 +133,12 @@ export async function allServers(): Promise<ServerRow[]> {
     // a default that starts the same binary (rust-analyzer from rustup vs. from github) is the same server
     const same = defaults.has(e.cmd[0]) ? e.cmd[0] : defaults.has(baseName(e.cmd[0])) && e.cmd[0].startsWith("@/") ? baseName(e.cmd[0]) : "";
     if (same) taken.add(same);
-    taken.add(e.cmd[0]);
-    const rm = removal(e.kind, e);
-    if (rm) removals.set(e.id, { ...rm, cmd: e.cmd[0] });
+    taken.add(catSig(e));
+    const rm = removal(e.kind, e, e.id);
+    if (rm) removals.set(e.id, { ...rm, cmd: catSig(e) });
     rows.push({
       key: e.id, name: e.id, langs: e.langs.join(", "), ids: e.ids, desc: e.desc, home: e.home, kind: e.kind, version: e.version,
-      installed: false, active: [...(activeBy.get(e.cmd[0]) ?? []), ...(same && same !== e.cmd[0] ? activeBy.get(same) ?? [] : [])],
+      installed: false, active: [...(activeBy.get(catSig(e)) ?? []), ...(same && same !== catSig(e) ? activeBy.get(same) ?? [] : [])],
       busy: installing.has(e.id) || removing.has(e.id), standard: !!same, canInstall: !!e.steps, canRemove: false, how: `${e.kind} ${e.version} into ~/.glyph/servers`, hay: "", checks: same ? [e.check, same] : [e.check],
     });
   }
@@ -177,6 +181,32 @@ bus.on("lsp:use", (id: string) => void useServer(id));
 bus.on("lsp:remove", (key: string) => void uninstallServer(key));
 listen<{ id: string; line: string }>("lsp://install", p => log("lsp", `[${p.id}] ${p.line}`, "dim"));
 
+/** the line of a server's dying words that helps, in plain english where glyph knows the cause */
+function whyFailed(conf: ServerConf, err: unknown) {
+  const s = String(err);
+  if (/not found: (\S+)/.test(s)) return `it needs ${RUNTIMES[conf.command] ?? conf.command}, which isn't installed`;
+  if (/UnsupportedClassVersion|class file version/i.test(s)) return "it needs a newer java than the one installed";
+  if (/timed out/i.test(s)) return "it started but never answered";
+  return s.replace(/^.*?language server exited:?\s*/, "").replace(/^initialize failed:\s*/, "").replace(/^"|"$/g, "").slice(0, 200) || "it stopped right away without a message";
+}
+const RUNTIMES: Record<string, string> = { java: "java", dotnet: "the .net runtime", node: "node.js", python: "python", python3: "python", php: "php", ruby: "ruby", cs: "coursier (cs)" };
+
+/** starts a server once under a made-up language, so nobody ends up with one that can't run. returns the args that worked */
+async function tryServer(conf: ServerConf): Promise<string[]> {
+  const args = conf.args ?? [];
+  const variants = args.some(a => /stdio/.test(a)) ? [args] : [args, [...args, "--stdio"]];
+  let first: unknown;
+  for (const v of variants) {
+    const probe = `probe:${conf.name ?? conf.command}`;
+    try {
+      await invoke("lsp_start", { language: probe, command: conf.command, args: v, root: null, initOptions: await initOptions(conf, serversDir) });
+      await invoke("lsp_stop", { language: probe });
+      return v;
+    } catch (e) { first ??= e; if (/not found:/.test(String(e))) break; }
+  }
+  throw first;
+}
+
 /** runs the catalog's install steps in the rust core; the server then takes over languages that have none working */
 export async function installFromCatalog(id: string) {
   const c = (await loadCatalog()).find(x => x.id === id);
@@ -187,9 +217,17 @@ export async function installFromCatalog(id: string) {
   toast(`installing ${id} ${e.version}… (output › lsp)`, "info", 5000);
   try {
     await invoke("lsp_install", { id, steps: e.steps });
+    const conf = { command: e.cmd[0], args: e.cmd.slice(1), name: id };
+    let args: string[];
+    try { args = await tryServer(conf); }
+    catch (err) {
+      log("lsp", `${id}: test start failed: ${err}`, "warn");
+      toast(`${id} is installed but doesn't start: ${whyFailed(conf, err)}. glyph left it off (output › lsp)`, "err", 10000);
+      return;
+    }
     const [ok] = await invoke<[boolean[], string]>("lsp_which", { commands: e.ids.map(l => serverConf(l)?.command ?? "") });
     const free = e.ids.filter((_, i) => !ok[i]);
-    if (free.length) await useServer(id, free);
+    if (free.length) await useServer(id, free, args);
     toast(free.length ? `${id} is installed and on for ${free.join(", ")}` : `${id} is installed. click "use" to start it for ${e.ids.join(", ")}`, "ok", 6000);
   } catch (err) {
     log("lsp", `${id}: ${err}`, "warn");
@@ -207,9 +245,9 @@ export async function uninstallServer(key: string) {
   removing.add(key);
   bus.emit("lsp:status");
   try {
-    for (const [l] of [...servers]) if (serverConf(l)?.command === rm.cmd) { await invoke("lsp_stop", { language: l }).catch(() => {}); servers.delete(l); }
+    for (const [l] of [...servers]) if (sig(serverConf(l) ?? { command: "" }) === rm.cmd) { await invoke("lsp_stop", { language: l }).catch(() => {}); servers.delete(l); }
     const all = { ...settings.get<Record<string, ServerConf>>("lsp.servers", {}) };
-    const mine = Object.keys(all).filter(l => all[l].command === rm.cmd);
+    const mine = Object.keys(all).filter(l => sig(all[l]) === rm.cmd);
     if (mine.length) { for (const l of mine) delete all[l]; await settings.set("lsp.servers", all); }
     await invoke("lsp_install", { id: key, steps: rm.steps });
     toast(`${key.replace(/^glyph:/, "")} is uninstalled`, "ok");
@@ -224,13 +262,21 @@ export async function uninstallServer(key: string) {
 }
 
 /** makes a catalog server the one glyph starts for its languages (or the given ones) and restarts them */
-export async function useServer(id: string, langs?: string[]) {
+export async function useServer(id: string, langs?: string[], tested?: string[]) {
   const c = (await loadCatalog()).find(x => x.id === id);
   if (!c) return;
   const e = { ...c, ...(await here(c)) };
   const list = langs ?? e.ids;
+  const conf = { command: e.cmd[0], args: e.cmd.slice(1), name: e.id };
+  let args: string[];
+  try { args = tested ?? await tryServer(conf); }
+  catch (err) {
+    log("lsp", `${id}: test start failed: ${err}`, "warn");
+    toast(`${id} doesn't start: ${whyFailed(conf, err)}`, "err", 10000);
+    return;
+  }
   const all = { ...settings.get<Record<string, ServerConf>>("lsp.servers", {}) };
-  for (const l of list) all[l] = { command: e.cmd[0], args: e.cmd.slice(1), name: e.id };
+  for (const l of list) all[l] = { command: e.cmd[0], args, name: e.id };
   await settings.set("lsp.servers", all);
   for (const l of list) if (servers.has(l)) { await invoke("lsp_stop", { language: l }).catch(() => {}); servers.delete(l); }
   const open = new Set([...state.docs.values()].map(d => d.language));
@@ -315,22 +361,51 @@ export async function ensureServer(language: string) {
   } catch (e) {
     servers.set(language, "failed");
     log("lsp", `${language}: ${e}`, "warn");
-    if (!nagged.has(conf.command)) { nagged.add(conf.command); toast(`${conf.command}: ${String(e).slice(0, 160)}`, "err", 6000); }
+    const id = conf.name ?? conf.command;
+    if (!nagged.has(id)) { nagged.add(id); void offerOff(language, conf, e); }
   }
   bus.emit("lsp", null);
+}
+
+/** a broken server from settings would complain on every start, so it can be switched off right there */
+async function offerOff(language: string, conf: ServerConf, err: unknown) {
+  const mine = settings.get<Record<string, ServerConf>>("lsp.servers", {})[language]?.command === conf.command;
+  const { notify } = await import("./ui/notify");
+  const r = await notify({
+    title: `${conf.name ?? conf.command} doesn't start`, tone: "err",
+    body: `language server for ${languageName(language)}: ${whyFailed(conf, err)}`,
+    actions: [...(mine ? [{ label: "turn it off", primary: true }] : conf.npm ? [{ label: "reinstall", primary: true }] : []), { label: "show output" }],
+  });
+  if (r.action === null) return;
+  if (!mine && conf.npm && r.action === 0) {
+    toast(`installing ${conf.name ?? conf.command}… (output › lsp)`, "info", 5000);
+    try { await invoke("lsp_install", { id: conf.command, steps: [["npm", "install", "--prefix", "@/", "--no-fund", "--no-audit", ...conf.npm]] }); }
+    catch (e) { toast(`${conf.command}: ${String(e).slice(0, 200)}`, "err", 8000); return; }
+    const langs = [...servers.keys()].filter(l => serverConf(l)?.command === conf.command);
+    for (const l of langs) servers.delete(l);
+    for (const l of langs) await ensureServer(l);
+  } else if (mine && r.action === 0) {
+    const all = { ...settings.get<Record<string, ServerConf>>("lsp.servers", {}) };
+    for (const l of Object.keys(all)) if (sig(all[l]) === sig(conf)) { delete all[l]; servers.delete(l); }
+    await settings.set("lsp.servers", all);
+    bus.emit("lsp", null);
+    bus.emit("lsp:status");
+  } else { const o = await import("./ui/output"); o.show("lsp"); }
 }
 
 const running = (lang: string) => servers.get(lang) === "running";
 const req = (language: string, method: string, params: unknown) => invoke<any>("lsp_request", { language, method, params });
 const docId = async (path: string) => ({ uri: await invoke<string>("uri_of", { path }) });
 
-/** typescript-language-server needs a typescript package; folders without one use the copy installed next to the server */
+/** typescript-language-server and astro need a typescript package; folders without one use the copy installed next to the server */
 async function initOptions(conf: ServerConf, serversDir: string): Promise<object | null> {
-  if (conf.command !== "typescript-language-server" || !serversDir) return null;
-  const own = state.root && (await invoke<boolean>("path_exists", { path: state.root + "/node_modules/typescript/lib/tsserver.js" }).catch(() => false));
-  if (own) return null;
-  const lib = serversDir.replace(/\\/g, "/") + "/node_modules/typescript/lib";
-  return (await invoke<boolean>("path_exists", { path: lib + "/tsserver.js" }).catch(() => false)) ? { tsserver: { path: lib } } : null;
+  const astro = conf.command === "astro-ls";
+  if ((!astro && conf.command !== "typescript-language-server") || !serversDir) return null;
+  const has = (lib: string) => invoke<boolean>("path_exists", { path: lib + "/tsserver.js" }).catch(() => false);
+  const own = state.root && state.root + "/node_modules/typescript/lib";
+  const lib = own && (await has(own)) ? own : serversDir.replace(/\\/g, "/") + "/node_modules/typescript/lib";
+  if (!(await has(lib))) return null;
+  return astro ? { typescript: { tsdk: lib } } : lib === own ? null : { tsserver: { path: lib } };
 }
 
 // ---------- completion ----------

@@ -38,9 +38,23 @@ const lspconfig = name => {
     // cmd = function(...) local cmd = 'x' ... vim.lsp.rpc.start({ cmd, '--stdio' }, ...) end
     const fn = !cmd && src.match(/local cmd = '([^']+)'[\s\S]*?rpc\.start\(\{\s*cmd\s*((?:,\s*'[^']*'\s*)*)\}/);
     if (fn) cmd = [fn[1], ...[...fn[2].matchAll(/'([^']*)'/g)].map(x => x[1])];
+    // cmd = function(...) return vim.lsp.rpc.start({ 'x', '--y' }, ...) end, or local cmd = { 'x', '--y' }
+    const list = !cmd && src.match(/(?:rpc\.start\(\s*|local cmd = )\{\s*((?:'[^']*'\s*,?\s*)+)\}/);
+    if (list) cmd = [...list[1].matchAll(/'([^']*)'/g)].map(x => x[1]);
     return { cmd, filetypes: luaList(src, "filetypes") };
   } catch { return {}; }
 };
+
+// arguments nvim-lspconfig doesn't give in a form this script can read
+const ARGS = {
+  "language-server-bitbake": ["--stdio"], "lean-language-server": ["--stdio"], nxls: ["--stdio"], "m68k-lsp-server": ["--stdio"],
+  tsc: ["--lsp", "--stdio"],
+  "angular-language-server": ["--stdio", "--tsProbeLocations", "@/node_modules", "--ngProbeLocations", "@/node_modules"],
+};
+// all npm servers share one folder, and typescript 7 has no tsserver.js: it gets its own folder, everyone else typescript 6
+const EXTRA = { sqlls: ["vscode-languageserver-protocol@3.16.0"] };
+// servers that don't talk over stdio, so glyph can't run them. gradle wants the named pipe of its vs code extension
+const NO_STDIO = new Set(["gradle-language-server"]);
 
 // vim file types that differ from vs code language ids
 const FT = {
@@ -113,10 +127,11 @@ function forTarget(p, purl, t, lc) {
   let steps = null, base = "";
   const sp = p.source.supported_platforms;
   const ok = !sp || sp.some(x => x.startsWith(t.os) || (t.os === "darwin" && x === "unix"));
-  const extra = p.source.extra_packages ?? [];
+  const extra = [...(p.source.extra_packages ?? []), ...(EXTRA[id] ?? [])].map(x => (/^typescript(@|$)/.test(x) ? "typescript@6" : x));
 
   if (ok) {
-    if (type === "npm") steps = [["npm", "install", "--prefix", "@/", "--no-fund", "--no-audit", `${name}@${version}`, ...extra]];
+    if (id === "tsc") steps = [["npm", "install", "--prefix", "@/tsc", "--no-fund", "--no-audit", `${name}@${version}`]];
+    else if (type === "npm") steps = [["npm", "install", "--prefix", "@/", "--no-fund", "--no-audit", `${name}@${version}`, ...extra]];
     else if (type === "pypi") {
       base = `@/pypi/${id}`;
       const pkg = q.extra ? `${name}[${q.extra}]` : name;
@@ -130,13 +145,13 @@ function forTarget(p, purl, t, lc) {
     else if (type === "github" && p.source.asset) {
       const a = pickFor(p.source.asset, t);
       if (a) {
-        ctx.source.asset = a;
+        ctx.source.asset = { ...a, file: typeof a.file === "string" ? render(a.file, { version }) ?? a.file : a.file };
         const files = [].concat(a.file).map(f => render(f, ctx));
         if (files.every(Boolean)) {
           base = `@/github/${id}`;
           steps = downloads(base, files.map(f => [f, `https://github.com/${name}/releases/download/${version}/${f.split(":")[0]}`]));
-          if (typeof a.bin === "string") ctx.source.asset = { ...a, bin: render(a.bin, ctx) };
-          else if (a.bin && typeof a.bin === "object") ctx.source.asset = { ...a, bin: Object.fromEntries(Object.entries(a.bin).map(([k, v]) => [k, render(v, ctx)])) };
+          if (typeof a.bin === "string") ctx.source.asset = { ...ctx.source.asset, bin: render(a.bin, ctx) };
+          else if (a.bin && typeof a.bin === "object") ctx.source.asset = { ...ctx.source.asset, bin: Object.fromEntries(Object.entries(a.bin).map(([k, v]) => [k, render(v, ctx)])) };
         }
       }
     } else if (type === "generic" && p.source.download) {
@@ -175,10 +190,12 @@ function forTarget(p, purl, t, lc) {
   };
   const bins = Object.entries(p.bin ?? {});
   const main = (lc.cmd && bins.find(([k]) => k === lc.cmd[0])) ?? bins[0];
-  const bin = main && binOf(main[1]);
-  if (!bin) steps = null;
-  const cmd = bin ? [...bin.exe, ...(lc.cmd?.slice(1) ?? [])] : lc.cmd ?? (main ? [main[0]] : null);
-  if (!cmd) return null;
+  const bin = id === "tsc" ? { exe: ["@/tsc/node_modules/.bin/tsc"], check: "@/tsc/node_modules/.bin/tsc" } : main && binOf(main[1]);
+  if (!bin || NO_STDIO.has(id)) steps = null;
+  // lspconfig's arguments only count when they belong to this binary, not to a launcher like "java -jar"
+  const mine = lc.cmd && (bins.some(([k]) => k === lc.cmd[0]) || !["java", "cs", "scarb", "node", "v", "snyk", "erg"].includes(lc.cmd[0]));
+  const cmd = bin ? [...bin.exe, ...(ARGS[id] ?? (mine ? lc.cmd.slice(1) : []))] : lc.cmd ?? (main ? [main[0]] : null);
+  if (!cmd || cmd.some(c => c.includes("{{"))) return null;
   return { cmd, check: bin?.check ?? cmd[0], ...(steps ? { steps } : {}) };
 }
 

@@ -29,7 +29,7 @@ M._load = function (request: string, ...rest: any[]) {
 const exts = new Map<string, Ext>();
 const activating = new Map<string, Promise<void>>();
 const failed = new Map<string, string>();
-const stateDir = path.join(os.homedir(), ".glyph", "state");
+const stateDir = path.join(process.env.GLYPH_HOME || path.join(os.homedir(), ".glyph"), "state");
 
 function memento(file: string) {
   let data: Record<string, any> = {};

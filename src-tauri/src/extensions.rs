@@ -17,7 +17,7 @@ pub struct Installed {
 }
 
 pub fn user_dir() -> PathBuf {
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join(".glyph").join("extensions")
+    crate::glyph_home().join("extensions")
 }
 
 fn norm(p: &Path) -> String {

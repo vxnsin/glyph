@@ -144,6 +144,19 @@ impl Server {
     }
 }
 
+/// the line that names the error if there is one, else the last three
+fn last_words(lines: &[String]) -> String {
+    let lines: Vec<&str> = lines.iter().map(String::as_str).filter(|l| !l.is_empty()).collect();
+    let named = |l: &&&str| {
+        let head = l.split(':').next().unwrap_or("");
+        l.contains(": ") && (head.contains("Error") || head.contains("Exception") || head.eq_ignore_ascii_case("error"))
+    };
+    match lines.iter().find(named) {
+        Some(l) => l.to_string(),
+        None => lines[lines.len().saturating_sub(3)..].join(" / "),
+    }
+}
+
 fn read_loop(app: AppHandle, server: Arc<Server>, stdout: impl Read) {
     let mut r = BufReader::new(stdout);
     loop {
@@ -152,12 +165,12 @@ fn read_loop(app: AppHandle, server: Arc<Server>, stdout: impl Read) {
             let mut line = String::new();
             match r.read_line(&mut line) {
                 Ok(0) | Err(_) => {
-                    if !server.stopped.load(Ordering::Relaxed) {
+                    if !server.stopped.load(Ordering::Relaxed) && !server.language.starts_with("probe:") {
                         let _ = app.emit("lsp://exit", &server.language);
                     }
                     // fail whatever is still waiting instead of letting it time out
                     std::thread::sleep(Duration::from_millis(150));
-                    let why = server.stderr_tail.lock().join(" / ");
+                    let why = last_words(&server.stderr_tail.lock());
                     let msg = if why.is_empty() { "language server exited".to_string() } else { format!("language server exited: {why}") };
                     for (_, tx) in server.pending.lock().drain() {
                         let _ = tx.send(Err(json!(msg)));
@@ -277,7 +290,7 @@ impl Lsp {
                     {
                         let mut t = server.stderr_tail.lock();
                         t.push(line.trim().to_string());
-                        if t.len() > 3 { t.remove(0); }
+                        if t.len() > 40 { t.remove(0); }
                     }
                     let _ = app.emit("lsp://log", json!({"language": lang, "line": line}));
                 }
@@ -305,9 +318,10 @@ impl Lsp {
         if let Some(o) = init_options {
             params["initializationOptions"] = o;
         }
-        let init = server.request("initialize", params, Duration::from_secs(30)).map_err(|e| {
+        let init = server.request("initialize", params, Duration::from_secs(if language.starts_with("probe:") { 20 } else { 30 })).map_err(|e| {
+            server.stopped.store(true, Ordering::Relaxed);
             let _ = server.child.lock().kill();
-            format!("initialize failed: {e}")
+            format!("initialize failed: {}", e.as_str().map(str::to_string).unwrap_or_else(|| e["message"].as_str().map(str::to_string).unwrap_or_else(|| e.to_string())))
         })?;
         *server.capabilities.lock() = init["capabilities"].clone();
         server.notify("initialized", json!({}));
@@ -340,6 +354,13 @@ impl Lsp {
 mod tests {
     use super::*;
     #[test]
+    fn last_words_picks_the_error() {
+        let l = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(last_words(&l(&["node:internal/x:766", "throw e;", "", "Error: Cannot find module 'a'", "at b", "Node.js v24"])), "Error: Cannot find module 'a'");
+        assert_eq!(last_words(&l(&["a", "b", "c", "d"])), "b / c / d");
+        assert_eq!(last_words(&[]), "");
+    }
+    #[test]
     fn uri_roundtrip() {
         let p = "C:/Users/me/my project/a.rs";
         let u = path_to_uri(p);
@@ -351,7 +372,7 @@ mod tests {
 
 /// language servers installed from the settings page live here (npm --prefix)
 pub fn servers_dir() -> std::path::PathBuf {
-    dirs::home_dir().unwrap_or_default().join(".glyph").join("servers")
+    crate::glyph_home().join("servers")
 }
 
 /// "@/x" means ~/.glyph/servers/x (paths in the server catalog and its install steps)
@@ -382,7 +403,8 @@ fn missing_rustup_component(p: &std::path::Path) -> bool {
 pub fn find_server(command: &str) -> Option<std::path::PathBuf> {
     if command.starts_with("@/") {
         let p = expand(command);
-        return ["", ".exe", ".cmd", ".bat"].iter().map(|e| std::path::PathBuf::from(format!("{p}{e}"))).find(|p| p.is_file());
+        // npm puts a shell script without extension next to the .cmd, which windows can't start
+        return [".exe", ".cmd", ".bat", ""].iter().map(|e| std::path::PathBuf::from(format!("{p}{e}"))).find(|p| p.is_file());
     }
     if let Ok(p) = which::which(command) {
         return (!missing_rustup_component(&p)).then_some(p);
@@ -390,4 +412,22 @@ pub fn find_server(command: &str) -> Option<std::path::PathBuf> {
     let bin = servers_dir().join("node_modules").join(".bin");
     let cwd = std::env::current_dir().ok()?;
     which::which_in(command, Some(bin), cwd).ok()
+}
+
+/// find_server for many commands: lists every PATH folder once instead of probing each name in each folder
+pub fn find_servers(commands: &[String]) -> Vec<bool> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<_> = std::env::split_paths(&path).collect();
+    dirs.push(servers_dir().join("node_modules").join(".bin"));
+    let names: std::collections::HashSet<String> = dirs
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flat_map(|d| d.flatten())
+        .map(|f| f.file_name().to_string_lossy().to_lowercase())
+        .collect();
+    let there = |c: &str| {
+        let c = c.to_lowercase();
+        ["", ".exe", ".cmd", ".bat", ".com"].iter().any(|e| names.contains(&format!("{c}{e}")))
+    };
+    commands.iter().map(|c| (c.contains(['/', '\\']) || there(c)) && find_server(c).is_some()).collect()
 }
