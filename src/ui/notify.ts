@@ -23,7 +23,7 @@ export function notify(o: { title: string; body?: string; actions: NotifyAction[
       clearTimeout(timer);
       const checked = !!el.querySelector<HTMLInputElement>(".nt__cb input")?.checked;
       el.classList.add("nt--out");
-      setTimeout(() => el.remove(), 180);
+      setTimeout(() => el.remove(), 280);
       resolve({ action, checked });
     };
     el.addEventListener("click", e => {

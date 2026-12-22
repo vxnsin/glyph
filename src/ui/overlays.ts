@@ -16,7 +16,7 @@ export function toast(text: string, tone: "info" | "ok" | "err" | "warn" = "info
   el.innerHTML = `<span class="mo-toast__ic">${tone === "ok" ? "✓" : tone === "err" ? "✗" : tone === "warn" ? "!" : "›"}</span><span>${esc(text)}</span>`;
   toastBox.append(el);
   while (toastBox.children.length > 4) toastBox.firstElementChild?.remove();
-  setTimeout(() => { el.classList.add("mo-toast--out"); setTimeout(() => el.remove(), 220); }, ms);
+  setTimeout(() => { el.classList.add("mo-toast--out"); setTimeout(() => el.remove(), 280); }, ms);
 }
 
 // ---------- context menu ----------

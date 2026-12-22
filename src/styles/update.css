@@ -1,5 +1,5 @@
 /* update panel: the terminal card from the setup window, inside the app */
-.up-back{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:color-mix(in srgb,var(--mo-bg) 70%,transparent);animation:up-in .16s steps(4)}
+.up-back{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:color-mix(in srgb,var(--mo-bg) 70%,transparent)}
 .up{position:relative;width:min(560px,calc(100vw - 40px));max-height:calc(100vh - 80px);display:flex;flex-direction:column;background:var(--mo-bg);border:1px solid var(--mo-line);box-shadow:6px 6px 0 var(--mo-accent-bg),0 20px 60px rgba(0,0,0,.6);font-size:12px}
 .up::before,.up::after{content:"";position:absolute;width:14px;height:14px;border:2px solid var(--mo-accent);pointer-events:none}
 .up::before{left:-1px;top:-1px;border-right:0;border-bottom:0}
@@ -34,4 +34,4 @@
 .up__ft{display:flex;align-items:center;gap:8px;padding:14px 18px 16px;margin-top:6px;border-top:1px solid var(--mo-line)}
 .up__sp{flex:1}
 .up__ft .mo-btn[disabled]{opacity:.5;cursor:default}
-@keyframes up-in{from{opacity:0}to{opacity:1}}
+

@@ -1,0 +1,35 @@
+/* how things enter and leave, after vensin.dev: popups slide in skewed and blurred, dialogs switch
+   on like a crt, menus are drawn by a red scanline */
+@keyframes m-in{0%{opacity:0;transform:translateX(70px) skewX(-12deg);filter:blur(3px)}100%{transform:none;filter:none}}
+@keyframes m-out{to{opacity:0;transform:translateX(36px) scaleX(1.05);filter:blur(7px)}}
+@keyframes m-glitch{
+  0%{opacity:0;clip-path:inset(0 100% 0 0);transform:translateX(30px)}
+  25%{opacity:1;clip-path:inset(10% 30% 55% 0);transform:translateX(-6px)}
+  45%{clip-path:inset(55% 0 15% 25%);transform:translateX(5px)}
+  65%{clip-path:inset(0 0 70% 0);transform:translateX(-2px)}
+  100%{opacity:1;clip-path:inset(0);transform:none}}
+@keyframes m-crt{0%{opacity:0;transform:scale(.4,.004);filter:brightness(5)}30%{opacity:1;transform:scale(1,.004);filter:brightness(5)}
+  65%{transform:scale(1,1.02);filter:brightness(1.8) contrast(1.4)}100%{transform:none;filter:none}}
+@keyframes m-scan{0%{clip-path:inset(0 0 100% 0);filter:drop-shadow(0 2px 0 var(--mo-accent))}99%{clip-path:inset(0);filter:drop-shadow(0 2px 0 var(--mo-accent))}100%{clip-path:none;filter:none}}
+@keyframes m-rise{0%{opacity:0;transform:translateY(40px) scale(.94)}100%{transform:none}}
+@keyframes m-fade{from{opacity:0}}
+
+.mo-toast,.nt{animation:m-in .5s cubic-bezier(.2,.9,.3,1.15) backwards}
+.mo-toast>span:last-child,.nt__hd b{animation:m-glitch .6s steps(8) .15s backwards}
+.nt__b,.nt__ft{animation:m-fade .4s .3s backwards}
+.mo-toast--out,.nt--out{animation:m-out .28s cubic-bezier(.5,0,.3,1) both;pointer-events:none}
+
+.up-back,.pal-back{animation:m-fade .25s backwards}
+.up{animation:m-crt .6s cubic-bezier(.2,.8,.2,1) backwards}
+.up__title{animation:m-glitch .6s steps(8) .4s backwards}
+.pal{animation:m-crt .38s cubic-bezier(.2,.8,.2,1) backwards}
+.mo-ctx{animation:m-scan .22s steps(8) backwards}
+
+.vpage--on .cl>.xp__t{animation:m-glitch .6s steps(8) .15s backwards}
+.vpage--on .cl__v{animation:m-rise .6s cubic-bezier(.2,.9,.3,1.3) backwards}
+.vpage--on .cl__v:nth-of-type(2){animation-delay:.1s}
+.vpage--on .cl__v:nth-of-type(n+3){animation-delay:.2s}
+
+@media (prefers-reduced-motion:reduce){
+  .mo-toast,.mo-toast>span,.nt,.nt *,.up-back,.pal-back,.up,.up__title,.pal,.mo-ctx,.mo-ctx__it,.cl>.xp__t,.cl__v{animation:none!important}
+}
